@@ -74,6 +74,7 @@ test("normalizes and validates real broker orders", () => {
   assert.deepEqual(order, { ticker: "AAPL_US_EQ", side: "buy", quantity: 2, limitPrice: 100.125, value: 200.25 });
   assert.equal(validateBrokerOrder(order, 500), "");
   assert.equal(validateBrokerOrder(normalizeBrokerOrder({ ticker: "VUSA_EQ", side: "sell", quantity: 0.12345678, limitPrice: 80 }), 500), "");
+  assert.equal(validateBrokerOrder(normalizeBrokerOrder({ ticker: "VUSA_EQ", side: "buy", quantity: 9999.99999999, limitPrice: 0.01 }), 500), "");
   assert.deepEqual(normalizeBrokerOrder(null), { ticker: "", side: "", quantity: Number.NaN, limitPrice: Number.NaN, value: 0 });
   const valid = { ticker: "AAPL_US_EQ", side: "buy", quantity: 1, limitPrice: 10 };
   const check = (overrides, max = 500) => validateBrokerOrder(normalizeBrokerOrder({ ...valid, ...overrides }), max);
@@ -87,9 +88,12 @@ test("normalizes and validates real broker orders", () => {
   assert.match(check({ quantity: "abc" }), /quantity/);
   assert.match(check({ quantity: 10_001 }), /quantity/);
   assert.match(check({ quantity: 0.123456789 }), /quantity/);
+  assert.match(check({ quantity: 9999.999999991, limitPrice: 0.01 }), /quantity/);
   assert.match(check({ limitPrice: 0 }), /limit price/);
   assert.match(check({ limitPrice: "x" }), /limit price/);
   assert.match(check({ limitPrice: 1.23456 }), /limit price/);
+  assert.equal(check({ limitPrice: 0.0001 }), "");
+  assert.equal(check({ limitPrice: 1.2345 }), "");
   assert.match(check({ quantity: 10, limitPrice: 60 }), /limited to 500\.00/);
   assert.equal(check({ quantity: 5, limitPrice: 100 }), "");
 });

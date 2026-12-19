@@ -385,6 +385,37 @@ test("hides real order placement unless the deployment enables it", async ({ pag
   await expect(page.getByRole("button", { name: "Place real order" })).toBeHidden();
 });
 
+test("closes an incomplete or invalid broker order", async ({ page }) => {
+  await stubBanking(page);
+  await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });
+  await page.goto("/banking.html");
+  const dialog = page.locator("#broker-order-dialog");
+  await page.getByRole("button", { name: "Place real order" }).click();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByRole("button", { name: "Place real order" }).click();
+  await page.locator("#broker-ticker").fill("AAPL_US_EQ");
+  await page.locator("#broker-limit-price").fill("0");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).not.toBeVisible();
+});
+
+test("shows all supported limit price decimals during confirmation", async ({ page }) => {
+  await stubBanking(page);
+  await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });
+  const requests = await stubBrokerOrders(page);
+  await page.goto("/banking.html");
+  await page.getByRole("button", { name: "Place real order" }).click();
+  await page.locator("#broker-ticker").fill("AAPL_US_EQ");
+  for (const [price, displayed] of [["0.0001", "0.0001"], ["1.2345", "1.2345"], ["1.2300", "1.23"]]) {
+    await page.locator("#broker-limit-price").fill(price);
+    await page.getByRole("button", { name: "Review order" }).click();
+    await expect(page.locator("#broker-review-summary")).toHaveText(`Buy 1 AAPL_US_EQ at GBP ${displayed} limit (LIVE)`);
+    await page.getByRole("button", { name: "Edit order" }).click();
+  }
+  expect(requests.filter((request) => request.path === "preview").map((request) => Number(request.body.limitPrice))).toEqual([0.0001, 1.2345, 1.23]);
+});
+
 test("reviews and confirms a real Trading 212 limit order", async ({ page }) => {
   await stubBanking(page);
   await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });

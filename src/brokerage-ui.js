@@ -6,9 +6,10 @@ function escapeHtml(value) {
   })[character]);
 }
 
-function formatMoney(value, currency) {
+function formatMoney(value, currency, decimals = 2) {
   const amount = Number(value) || 0;
-  return currency ? `${currency} ${amount.toFixed(2)}` : amount.toFixed(2);
+  const formatted = decimals === 4 ? amount.toFixed(4).replace(/0{1,2}$/, "") : amount.toFixed(2);
+  return currency ? `${currency} ${formatted}` : formatted;
 }
 
 async function postJson(url, body) {
@@ -95,7 +96,7 @@ function initOrderDialog(orders, currency, showToast, reload) {
       byId("broker-order-review").querySelector(".real-money-warning").textContent = preview.environment === "demo"
         ? "This order will be sent to your Trading 212 demo account."
         : "This is a real order with real money on your LIVE Trading 212 account. It may fill immediately and cannot be undone from OpenTrading.";
-      byId("broker-review-summary").textContent = `${order.side === "buy" ? "Buy" : "Sell"} ${order.quantity} ${order.ticker} at ${formatMoney(order.limitPrice, currency)} limit (${account})`;
+      byId("broker-review-summary").textContent = `${order.side === "buy" ? "Buy" : "Sell"} ${order.quantity} ${order.ticker} at ${formatMoney(order.limitPrice, currency, 4)} limit (${account})`;
       byId("broker-review-value").textContent = formatMoney(order.value, currency);
       setReviewing(true);
     } catch (requestError) {

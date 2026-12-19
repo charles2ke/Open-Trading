@@ -72,8 +72,7 @@ export const MAX_BROKER_ORDER_QUANTITY = 10_000;
 const BROKER_TICKER_PATTERN = /^[A-Z0-9][A-Z0-9._-]{0,31}$/;
 
 function hasAtMostDecimals(value, decimals) {
-  const scale = 10 ** decimals;
-  return Math.abs(Math.round(value * scale) - value * scale) < 1e-6;
+  return Number(value.toFixed(decimals)) === value;
 }
 
 export function normalizeBrokerOrder(input) {
