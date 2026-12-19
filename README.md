@@ -187,6 +187,7 @@ Every integration is optional and disabled until its key is set. Keys stay serve
 | `FX_RATES_API_KEY`, `FX_RATES_PROVIDER`, `FX_RATES_API_URL`, `FX_RATES_BASE` | Currency conversion | 1:1 settlement, `exchangerate`, `USD` |
 | `NEWSAPI_KEY`, `TWITTER_BEARER_TOKEN` | News feed sources | disabled |
 | `TRADING212_API_KEY`, `TRADING212_ENVIRONMENT`, `TRADING212_API_URL` | Read-only brokerage view | disabled, `live` |
+| `REAL_MONEY_REAUTH_MINUTES`, `REAL_MONEY_RATE_LIMIT` | Real-money safeguards for bank transfers | `15` minutes, `5` per 10 minutes |
 
 ### MongoDB
 
@@ -228,6 +229,15 @@ OPEN_BANKING_REDIRECT_URI='https://your-host/banking.html' npm run dev
 ```
 
 Keep `OPEN_BANKING_API_KEY` server-side. Without this configuration the banking endpoints return `503` and the Banking page explains that the feature is not configured; `GET /api/banking/institutions` still lists the built-in banks.
+
+Bank transfers move real money, so the server also requires:
+
+- **A signed-in account.** Anonymous device IDs can link and view banks but cannot send transfers.
+- **A recent sign-in.** The sign-in must be no older than `REAL_MONEY_REAUTH_MINUTES` (15 by default, up to 480); otherwise the transfer is refused and the user is asked to sign in again.
+- **A rate limit.** Each user can start at most `REAL_MONEY_RATE_LIMIT` transfers (5 by default, up to 100) per 10 minutes; further attempts return `429`. The count is kept in server memory and resets on restart.
+- **A same-origin request.** Every state-changing API call must come from the app's own origin, which blocks cross-site request forgery.
+
+Refused transfers are recorded in the audit log with the reason.
 
 ICICI Bank, HDFC Bank, State Bank of India, AIB, Bank of Ireland, and ABN AMRO are always offered in the bank picker. Irish and Dutch euro payments settle over SEPA. Indian rupee payments use an account number and IFSC code instead of an IBAN and BIC and settle over IMPS, or over RTGS from ₹200,000.
 

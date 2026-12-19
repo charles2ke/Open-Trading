@@ -329,6 +329,25 @@ test("rejects an invalid IBAN and sends a valid ISO 20022 transfer", async ({ pa
   await expect(page.locator("#cash-value")).toHaveText("$100,250.50");
 });
 
+test("asks the user to sign in again before a real transfer", async ({ page }) => {
+  await stubBanking(page);
+  await page.route("**/api/banking/transfers", (route) => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify({ error: "For your security, sign in again to confirm this transfer." })
+  }));
+  await page.goto("/banking.html");
+  await page.getByRole("button", { name: "Transfer money" }).click();
+  await page.locator("#account-name").fill("Ada Lovelace");
+  await page.locator("#iban").fill("DE89 3704 0044 0532 0130 00");
+  await page.locator("#bic").fill("COBADEFFXXX");
+  await page.locator("#transfer-currency").selectOption("EUR");
+  await page.locator("#amount").fill("250.50");
+  await page.getByRole("button", { name: "Review & send transfer" }).click();
+  await expect(page.getByRole("alert")).toHaveText("For your security, sign in again to confirm this transfer.");
+  await expect(page.locator("#cash-value")).toHaveText("$100,000.00");
+});
+
 test("sends an Indian domestic transfer over IMPS", async ({ page }) => {
   await stubBanking(page);
   await page.goto("/banking.html");

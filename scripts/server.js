@@ -15,6 +15,7 @@ import { createMarketDataService } from "../src/server/market-data-service.js";
 import { createNewsService } from "../src/server/news-service.js";
 import { connectDataStore } from "../src/server/portfolio-repository.js";
 import { createSecuritiesCache } from "../src/server/securities-cache.js";
+import { isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
 
 const root = process.env.SERVE_DIR || process.cwd();
 const port = Number(process.env.PORT || 4173);
@@ -44,6 +45,9 @@ const bankService = createBankService(process.env);
 const brokerService = createBrokerService(process.env);
 const marketDataService = createMarketDataService(process.env);
 const fxService = createFxService(process.env);
+const realMoney = realMoneySettings(process.env);
+const transferLimiter = new RateLimiter(realMoney.rateLimit, realMoney.rateWindowMs);
+const allowedOriginHosts = trustedHosts(process.env.APP_BASE_URL);
 
 function sendJson(response, status, value) {
   response.writeHead(status, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -349,6 +353,20 @@ async function handleBankingApi(request, response, pathname, requestUrl) {
 
   if (pathname === "/api/banking/transfers" && request.method === "POST") {
     if (!isJsonContentType(request.headers["content-type"])) return sendJson(response, 415, { error: "JSON content is required." });
+    const session = await (await authServicePromise).currentSession(request.headers.cookie);
+    if (!session) {
+      await auditActivity(auditRepository, { action: "bank.transfer", actor: ownerId, status: "failure", metadata: { reason: "sign-in-required" } });
+      return sendJson(response, 401, { error: "Sign in to transfer real money." });
+    }
+    if (!isRecentSignIn(session.signedInAt, Date.now(), realMoney.reauthMs)) {
+      await auditActivity(auditRepository, { action: "bank.transfer", actor: ownerId, status: "failure", metadata: { reason: "reauthentication-required" } });
+      return sendJson(response, 401, { error: "For your security, sign in again to confirm this transfer." });
+    }
+    if (!transferLimiter.attempt(session.user.id)) {
+      await auditActivity(auditRepository, { action: "bank.transfer", actor: ownerId, status: "failure", metadata: { reason: "rate-limited" } });
+      response.setHeader("Retry-After", String(Math.ceil(realMoney.rateWindowMs / 1000)));
+      return sendJson(response, 429, { error: "Too many transfers. Wait a few minutes and try again." });
+    }
     const { connectionId, transfer } = await readJson(request);
     if (!await connections.owns(ownerId, connectionId)) return sendJson(response, 404, { error: "Bank connection not found." });
     const portfolio = await dataStore.portfolio.find(ownerId) ?? createPortfolio();
@@ -390,6 +408,9 @@ createServer(async (request, response) => {
   try {
     parsedUrl = new URL(request.url, process.env.APP_BASE_URL || `http://127.0.0.1:${port}`);
     pathname = decodeURIComponent(parsedUrl.pathname);
+    if ((pathname.startsWith("/api/") || pathname.startsWith("/auth/")) && isStateChanging(request.method) && !isSameOrigin(request.headers, allowedOriginHosts)) {
+      return sendJson(response, 403, { error: "Cross-origin requests are not allowed." });
+    }
     if (pathname.startsWith("/auth/")) {
       try {
         return await handleAuth(request, response, pathname, parsedUrl);

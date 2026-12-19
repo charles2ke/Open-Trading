@@ -100,9 +100,10 @@ test("rejects invalid callbacks and identity claims", async () => {
 
 test("normalizes fallback claims and manages current sessions", async () => {
   let deleted = "";
+  const signedInAt = new Date("2026-01-01T12:00:00Z");
   const fakeStore = store({
     consumeState: async () => ({ provider: "google", codeVerifier: "v", expiresAt: new Date(Date.now() + 1000) }),
-    findSession: async (id) => id === "valid" ? { user: { id: "google:1" } } : null,
+    findSession: async (id) => ({ valid: { user: { id: "google:1" }, createdAt: signedInAt }, legacy: { user: { id: "google:2" } }, empty: {} })[id] ?? null,
     deleteSession: async (id) => { deleted = id; }
   });
   const service = new AuthService(fakeStore, "https://app.example", providers, client({ sub: "1", name: "A".repeat(300), email: "e".repeat(300) }));
@@ -114,6 +115,10 @@ test("normalizes fallback claims and manages current sessions", async () => {
   assert.equal(await service.current(), null);
   assert.deepEqual(await service.current("__Host-opentrading=valid"), { id: "google:1" });
   assert.equal(await service.current("__Host-opentrading=missing"), null);
+  assert.deepEqual(await service.currentSession("__Host-opentrading=valid"), { user: { id: "google:1" }, signedInAt });
+  assert.deepEqual(await service.currentSession("__Host-opentrading=legacy"), { user: { id: "google:2" }, signedInAt: null });
+  assert.equal(await service.currentSession("__Host-opentrading=empty"), null);
+  assert.equal(await service.currentSession(), null);
   await service.logout();
   await service.logout("__Host-opentrading=valid");
   assert.equal(deleted, "valid");

@@ -50,7 +50,10 @@ test("auth store manages short-lived state and sessions", async () => {
   const sessions = collection({
     createIndex: async (...args) => calls.push(["session-index", ...args]),
     insertOne: async (value) => calls.push(["session-insert", value]),
-    findOne: async () => ({ user: { id: "google:1" } }),
+    findOne: async (query, options) => {
+      calls.push(["session-find", options]);
+      return { user: { id: "google:1" } };
+    },
     deleteOne: async (value) => calls.push(["session-delete", value])
   });
   const store = new AuthStore(states, sessions);
@@ -65,7 +68,8 @@ test("auth store manages short-lived state and sessions", async () => {
   assert.equal(sessionRecord.user.provider, "google");
   assert.equal(sessionRecord.user.name, "A".repeat(100));
   assert.equal(sessionRecord.user.email, undefined);
-  assert.equal(calls.length, 5);
+  assert.deepEqual(calls.find(([name]) => name === "session-find")[1], { projection: { _id: 0, user: 1, createdAt: 1 } });
+  assert.equal(calls.length, 6);
 });
 
 test("auth store normalizes missing user fields", async () => {

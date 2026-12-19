@@ -59,7 +59,7 @@ The client starts with a local portfolio. When remote persistence is available, 
 | `POST /api/banking/connections` | Starts a consent flow for one bank and returns its consent URL. |
 | `GET /api/banking/connections/{connectionId}/accounts` | Returns masked account details for a linked bank. |
 | `DELETE /api/banking/connections/{connectionId}` | Removes a bank connection. |
-| `POST /api/banking/transfers` | Validates and submits an ISO 20022 transfer, then settles the cash balance, converting foreign-currency amounts with live exchange rates when they are configured. |
+| `POST /api/banking/transfers` | Validates and submits an ISO 20022 transfer, then settles the cash balance, converting foreign-currency amounts with live exchange rates when they are configured. Requires a same-origin request from a user who signed in recently (`401` otherwise) and is rate limited per user (`429`). |
 | `GET /api/fx` | Returns reference exchange rates for the optional `currencies` list, relative to the configured base currency. Returns `503` without an exchange-rate key and `502` when the provider is unreachable. |
 | `GET /api/broker/summary` | Returns the read-only Trading 212 cash balance, positions, and account value for the deployment's configured account. Requires a signed-in session (`401` without one); returns `503` without an API key. |
 | `GET /auth/session` | Returns the signed-in user, if present. |
@@ -85,6 +85,8 @@ flowchart LR
 `src/server/bank-service.js` talks to an Open Banking (PSD2/FDX-style) aggregator over HTTPS using a bearer API key that never reaches the browser. Consent happens at the user's own bank, so OpenTrading never sees banking credentials. Only pseudonymous connection references are stored in MongoDB; account numbers are masked before they leave the server, and IBAN, BIC, and account numbers are redacted from audit metadata.
 
 Transfers are validated against the portfolio and payment standards (ISO 4217 currency, ISO 13616 IBAN, ISO 9362 BIC, IFSC code and account number for Indian rupee payments, two-decimal amounts, per-instruction limit) and then serialized as an ISO 20022 `pain.001.001.09` credit-transfer instruction. Euro payments inside the SEPA zone use the SEPA scheme, Indian rupee payments settle over IMPS or, from ₹200,000, over RTGS, and everything else settles over SWIFT. The provider performs strong customer authentication before the payment is executed.
+
+Because a transfer moves real money, the server adds its own safeguards before contacting the provider (`src/server/trade-security.js`): the user must be signed in (anonymous device IDs are rejected), the sign-in must be recent (15 minutes by default, `REAL_MONEY_REAUTH_MINUTES`), and each user may start at most 5 transfers per 10 minutes (`REAL_MONEY_RATE_LIMIT`). Blocked attempts are written to the audit log with the reason. The rate limit is held in server memory, so it resets on restart and is not shared between server instances.
 
 `GET /api/banking/institutions` merges the aggregator's institutions with the built-in list, so ICICI Bank, HDFC Bank, State Bank of India, AIB, Bank of Ireland, and ABN AMRO can always be selected, even before an aggregator is configured.
 
@@ -130,6 +132,8 @@ MongoDB and authentication are optional. Without a database connection, portfoli
 `src/server/auth.js` implements Google and Microsoft OpenID Connect Authorization Code Flow with PKCE. It stores the authorization state and PKCE verifier server-side, validates the callback state, and issues an opaque, HTTP-only, secure, `SameSite=Lax` session cookie.
 
 The Node server and page define a restrictive same-origin Content Security Policy. The server also sends frame, MIME-sniffing, referrer, and cross-origin opener protections. API responses are not cached, request bodies are limited to 16 KiB, and portfolio payloads are validated on both the client and server.
+
+State-changing `/api/*` and `/auth/*` requests (anything other than `GET`, `HEAD`, or `OPTIONS`) must come from the app's own origin: the `Origin` header must match the request host or `APP_BASE_URL`, and a `Sec-Fetch-Site` header other than `same-origin` is rejected. Other requests receive `403`. This adds cross-site request forgery protection on top of the `SameSite=Lax` cookie and JSON content-type checks.
 
 ## Build and deployment
 
