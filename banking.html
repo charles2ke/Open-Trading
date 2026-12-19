@@ -53,6 +53,9 @@
           <section class="panel" id="brokerage">
             <div class="section-head">
               <div><p class="eyebrow">BROKERAGE</p><h2>Trading 212</h2></div>
+              <div class="section-actions">
+                <button class="text-button" id="open-broker-order" type="button" hidden>Place real order →</button>
+              </div>
             </div>
             <p class="banking-status" id="brokerage-status" role="status">Checking your Trading 212 account…</p>
             <div id="brokerage-positions" class="bank-accounts"></div>
@@ -109,6 +112,32 @@
         <p id="transfer-error" class="form-error" role="alert"></p>
         <button class="primary-button full" value="default" type="submit">Review &amp; send transfer</button>
         <small class="disclaimer">Payments are prepared as ISO 20022 pain.001 instructions and confirmed with strong customer authentication at your bank.</small>
+      </form>
+    </dialog>
+    <dialog id="broker-order-dialog" aria-labelledby="broker-order-title">
+      <form id="broker-order-form" method="dialog">
+        <div class="dialog-head"><div><p class="eyebrow">REAL MONEY · TRADING 212</p><h2 id="broker-order-title">Place a real order</h2></div><button class="close-button" value="cancel" type="submit" aria-label="Close" formnovalidate>×</button></div>
+        <fieldset id="broker-order-fields">
+          <div class="form-row">
+            <label>Trading 212 ticker<input id="broker-ticker" name="ticker" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="AAPL_US_EQ" required></label>
+            <label>Side<select id="broker-side" name="side"><option value="buy">Buy</option><option value="sell">Sell</option></select></label>
+          </div>
+          <div class="form-row">
+            <label>Quantity<input id="broker-quantity" name="quantity" type="number" min="0.00000001" step="any" value="1" required></label>
+            <label>Limit price<input id="broker-limit-price" name="limitPrice" type="number" min="0.0001" step="any" required></label>
+          </div>
+        </fieldset>
+        <div id="broker-order-review" class="order-review" hidden>
+          <p class="real-money-warning" role="alert">This is a real order with real money. Trading 212 will place it on your live account (or demo account if this deployment uses demo) and it may fill immediately.</p>
+          <div class="order-preview"><span id="broker-review-summary"></span><strong id="broker-review-value"></strong></div>
+        </div>
+        <p id="broker-order-error" class="form-error" role="alert"></p>
+        <button class="primary-button full" id="broker-order-review-button" value="review" type="submit">Review order</button>
+        <div class="form-row" id="broker-order-confirm-actions" hidden>
+          <button class="text-button" id="broker-order-edit" value="edit" type="submit">← Edit order</button>
+          <button class="primary-button full danger" id="broker-order-confirm" value="confirm" type="submit">Confirm real order</button>
+        </div>
+        <small class="disclaimer" id="broker-order-limit">Limit orders only, valid for the trading day. OpenTrading does not give investment advice. Orders are executed by Trading 212 under its terms.</small>
       </form>
     </dialog>
     <div id="toast" role="status" aria-live="polite"></div>

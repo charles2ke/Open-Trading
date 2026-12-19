@@ -1,14 +1,19 @@
 # Terms of Service
 
-_Last updated: 2026-11-29_
+_Last updated: 2026-12-19_
 
 By using OpenTrading (the "Service"), you agree to these Terms of Service ("Terms"). If you do not agree, do not use the Service.
 
 ## 1. Simulation only
-OpenTrading is a **paper-trading simulator**. It does not execute real trades, does not hold or transfer real securities or cryptocurrencies, and does not provide investment, financial, tax, or legal advice. All market data shown is illustrative and may not reflect real market prices. Nothing in the Service constitutes an offer, solicitation, or recommendation to buy or sell any security or cryptocurrency.
+OpenTrading is primarily a **paper-trading simulator**. Except for the optional broker orders described in section 2a, it does not execute real trades, does not hold or transfer real securities or cryptocurrencies, and does not provide investment, financial, tax, or legal advice. All market data shown is illustrative and may not reflect real market prices. Nothing in the Service constitutes an offer, solicitation, or recommendation to buy or sell any security or cryptocurrency.
 
 ## 2. No real money trading
-Cash balances, stock positions, and cryptocurrency positions shown in OpenTrading are simulated. No real money is deposited, withdrawn, invested, or transferred through the trading features of the Service.
+Cash balances, stock positions, and cryptocurrency positions shown in OpenTrading are simulated. No real money is deposited, withdrawn, invested, or transferred through the simulated trading features of the Service.
+
+## 2a. Real broker orders (optional)
+- An operator of a deployment may enable real order placement through a connected Trading 212 account for specific users. When enabled, orders you confirm are sent to Trading 212 and executed with **real money** under Trading 212's own terms, fees, and market conditions.
+- OpenTrading is not a broker and does not execute, guarantee, change, or cancel these orders. An order may fill, partially fill, or not fill at all. Manage open orders in the Trading 212 app.
+- You are responsible for reviewing every order (ticker, side, quantity, limit price, and value) before confirming it. Orders are your own decisions; nothing in the Service is a recommendation to place them.
 
 ## 3. Bank connections and transfers
 - The Banking feature lets you connect a bank account through an Open Banking (PSD2/FDX-style) provider, at your own bank's discretion and consent.
@@ -33,7 +38,7 @@ Your use of the Service is also governed by the [Privacy Policy](PRIVACY.md), wh
 The Service is provided "as is" and "as available," without warranties of any kind, express or implied, including but not limited to accuracy of market data, availability, or fitness for a particular purpose. Market data is illustrative and must not be relied upon for real investment decisions.
 
 ## 8. Limitation of liability
-To the maximum extent permitted by law, the operators and contributors of OpenTrading shall not be liable for any indirect, incidental, special, consequential, or punitive damages, or any loss of profits or data, arising from your use of the Service, including any simulated trading decisions or any real-world bank transfer you initiate through a connected provider.
+To the maximum extent permitted by law, the operators and contributors of OpenTrading shall not be liable for any indirect, incidental, special, consequential, or punitive damages, or any loss of profits or data, arising from your use of the Service, including any simulated trading decisions, any real broker order you place, or any real-world bank transfer you initiate through a connected provider.
 
 ## 9. Open source license
 OpenTrading's source code is distributed under the Apache-2.0 license (see [LICENSE](LICENSE)). These Terms govern your use of the hosted/deployed Service and do not modify the rights granted under that license for the source code itself.

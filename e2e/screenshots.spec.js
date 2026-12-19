@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { stubBanking, stubBrokerage } from "./banking-fixtures.js";
+import { stubBanking, stubBrokerage, stubBrokerOrders } from "./banking-fixtures.js";
 
 const directory = new URL("./screenshots/", import.meta.url).pathname;
 const shot = (name) => `${directory}${name}.png`;
@@ -135,5 +135,20 @@ test.describe("documentation screenshots", () => {
     await page.getByRole("button", { name: "Connect a bank" }).click();
     await page.locator("#institution option").first().waitFor({ state: "attached" });
     await page.screenshot({ path: shot(`connect-bank-${suffix}`) });
+  });
+
+  test("captures the real Trading 212 order review", async ({ page }) => {
+    const suffix = (page.viewportSize()?.width ?? 0) < 768 ? "mobile" : "desktop";
+    await stubBanking(page);
+    await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });
+    await stubBrokerOrders(page);
+    await page.goto("/banking.html");
+    await page.getByRole("button", { name: "Place real order" }).click();
+    await page.locator("#broker-ticker").fill("AAPL_US_EQ");
+    await page.locator("#broker-quantity").fill("2");
+    await page.locator("#broker-limit-price").fill("105");
+    await page.getByRole("button", { name: "Review order" }).click();
+    await page.locator("#broker-review-value").waitFor();
+    await page.screenshot({ path: shot(`broker-order-${suffix}`) });
   });
 });

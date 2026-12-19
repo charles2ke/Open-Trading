@@ -91,11 +91,15 @@ export class AuthService {
     return { sessionId, user };
   }
 
-  async current(cookie) {
+  async currentSession(cookie) {
     const sessionId = parseSessionId(cookie);
     if (!sessionId) return null;
     const session = await this.store.findSession(sessionId);
-    return session?.user ?? null;
+    return session?.user ? { user: session.user, signedInAt: session.createdAt ?? null } : null;
+  }
+
+  async current(cookie) {
+    return (await this.currentSession(cookie))?.user ?? null;
   }
 
   async logout(cookie) {

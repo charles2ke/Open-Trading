@@ -15,7 +15,7 @@ flowchart LR
   Server --> MongoDB[(MongoDB)]
   Server -->|OIDC Authorization Code + PKCE| IdP[Google or Microsoft]
   Server -->|Open Banking consent and ISO 20022 payments| Bank[Open Banking provider]
-  Server -->|read-only account and portfolio| Broker[Trading 212 API]
+  Server -->|account, portfolio, and opt-in limit orders| Broker[Trading 212 API]
   Server -->|delayed quotes| MarketData[Market data provider]
   Server -->|reference exchange rates| Fx[Exchange rate provider]
 ```
@@ -59,9 +59,11 @@ The client starts with a local portfolio. When remote persistence is available, 
 | `POST /api/banking/connections` | Starts a consent flow for one bank and returns its consent URL. |
 | `GET /api/banking/connections/{connectionId}/accounts` | Returns masked account details for a linked bank. |
 | `DELETE /api/banking/connections/{connectionId}` | Removes a bank connection. |
-| `POST /api/banking/transfers` | Validates and submits an ISO 20022 transfer, then settles the cash balance, converting foreign-currency amounts with live exchange rates when they are configured. |
+| `POST /api/banking/transfers` | Validates and submits an ISO 20022 transfer, then settles the cash balance, converting foreign-currency amounts with live exchange rates when they are configured. Requires a same-origin request from a user who signed in recently (`401` otherwise) and is rate limited per user (`429`). |
 | `GET /api/fx` | Returns reference exchange rates for the optional `currencies` list, relative to the configured base currency. Returns `503` without an exchange-rate key and `502` when the provider is unreachable. |
-| `GET /api/broker/summary` | Returns the read-only Trading 212 cash balance, positions, and account value for the deployment's configured account. Requires a signed-in session (`401` without one); returns `503` without an API key. |
+| `GET /api/broker/summary` | Returns the Trading 212 cash balance, positions, and account value for the deployment's configured account, plus `orders: { enabled, maxOrderValue }` for the current user. Requires a signed-in session (`401` without one); returns `503` without an API key. |
+| `POST /api/broker/orders/preview` | Validates a limit order (`ticker`, `side`, `quantity`, `limitPrice`) and returns a single-use, 2-minute confirmation token bound to the user and order. Requires an allow-listed user with a recent sign-in; rate limited. |
+| `POST /api/broker/orders` | Places the previewed order identified by `confirmationToken` on Trading 212 as a `DAY` limit order. Same checks as the preview; returns `409` for an expired or reused token and `502` when Trading 212 does not confirm the order. |
 | `GET /auth/session` | Returns the signed-in user, if present. |
 | `GET /auth/google` and `GET /auth/microsoft` | Starts the corresponding sign-in flow. |
 | `GET /auth/{provider}/callback` | Completes the provider callback. |
@@ -86,6 +88,8 @@ flowchart LR
 
 Transfers are validated against the portfolio and payment standards (ISO 4217 currency, ISO 13616 IBAN, ISO 9362 BIC, IFSC code and account number for Indian rupee payments, two-decimal amounts, per-instruction limit) and then serialized as an ISO 20022 `pain.001.001.09` credit-transfer instruction. Euro payments inside the SEPA zone use the SEPA scheme, Indian rupee payments settle over IMPS or, from ₹200,000, over RTGS, and everything else settles over SWIFT. The provider performs strong customer authentication before the payment is executed.
 
+Because a transfer moves real money, the server adds its own safeguards before contacting the provider (`src/server/trade-security.js`): the user must be signed in (anonymous device IDs are rejected), the sign-in must be recent (15 minutes by default, `REAL_MONEY_REAUTH_MINUTES`), and each user may start at most 5 transfers per 10 minutes (`REAL_MONEY_RATE_LIMIT`). Blocked attempts are written to the audit log with the reason. The rate limit is held in server memory, so it resets on restart and is not shared between server instances.
+
 `GET /api/banking/institutions` merges the aggregator's institutions with the built-in list, so ICICI Bank, HDFC Bank, State Bank of India, AIB, Bank of Ireland, and ABN AMRO can always be selected, even before an aggregator is configured.
 
 ### Market data
@@ -98,7 +102,7 @@ Transfers are validated against the portfolio and payment standards (ISO 4217 cu
 
 ### Trading 212
 
-`src/server/broker-service.js` reads the Trading 212 equity account information, cash, and portfolio over HTTPS with a server-side API key, caches the summary for 30 seconds, and returns only normalized, rounded values. The integration is read-only: no orders are placed through the API, and the key never reaches the browser.
+`src/server/broker-service.js` reads the Trading 212 equity account information, cash, and portfolio over HTTPS with a server-side API key, caches the summary for 30 seconds, and returns only normalized, rounded values. The key never reaches the browser. Order placement (`POST equity/orders/limit`) is off unless `TRADING212_ORDERS_ENABLED=true` and the user is listed in `TRADING212_ORDER_USERS`. Orders are validated by `validateBrokerOrder` in `src/core/brokerage.js`, capped by `TRADING212_MAX_ORDER_VALUE`, confirmed through a `ConfirmationStore` token from `src/server/trade-security.js`, never retried, and audited. A successful order clears the cached summary.
 
 ```mermaid
 sequenceDiagram
@@ -130,6 +134,8 @@ MongoDB and authentication are optional. Without a database connection, portfoli
 `src/server/auth.js` implements Google and Microsoft OpenID Connect Authorization Code Flow with PKCE. It stores the authorization state and PKCE verifier server-side, validates the callback state, and issues an opaque, HTTP-only, secure, `SameSite=Lax` session cookie.
 
 The Node server and page define a restrictive same-origin Content Security Policy. The server also sends frame, MIME-sniffing, referrer, and cross-origin opener protections. API responses are not cached, request bodies are limited to 16 KiB, and portfolio payloads are validated on both the client and server.
+
+State-changing `/api/*` and `/auth/*` requests (anything other than `GET`, `HEAD`, or `OPTIONS`) must come from the app's own origin: the `Origin` header must match the request host or `APP_BASE_URL`, and a `Sec-Fetch-Site` header other than `same-origin` is rejected. Other requests receive `403`. This adds cross-site request forgery protection on top of the `SameSite=Lax` cookie and JSON content-type checks.
 
 ## Build and deployment
 

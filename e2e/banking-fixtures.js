@@ -67,10 +67,39 @@ const BROKER_SUMMARY = {
   positions: [{ symbol: "AAPL_US_EQ", quantity: 2, averagePrice: 100, price: 110, value: 220, returnValue: 20 }]
 };
 
-export async function stubBrokerage(page) {
+export async function stubBrokerage(page, { orders } = {}) {
   await page.route((url) => url.pathname.includes("/api/broker"), (route) => route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify(BROKER_SUMMARY)
+    body: JSON.stringify(orders ? { ...BROKER_SUMMARY, orders } : BROKER_SUMMARY)
   }));
+}
+
+export async function stubBrokerOrders(page, { placeStatus = 201, placeBody } = {}) {
+  const requests = [];
+  await page.route((url) => url.pathname.endsWith("/api/broker/orders/preview"), async (route) => {
+    const order = route.request().postDataJSON();
+    requests.push({ path: "preview", body: order });
+    const quantity = Number(order.quantity);
+    const limitPrice = Number(order.limitPrice);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        order: { ticker: order.ticker.toUpperCase(), side: order.side, quantity, limitPrice, value: quantity * limitPrice },
+        environment: "live",
+        confirmationToken: "token-1",
+        expiresAt: "2030-01-01T00:02:00.000Z"
+      })
+    });
+  });
+  await page.route((url) => url.pathname.endsWith("/api/broker/orders"), async (route) => {
+    requests.push({ path: "orders", body: route.request().postDataJSON() });
+    await route.fulfill({
+      status: placeStatus,
+      contentType: "application/json",
+      body: JSON.stringify(placeBody ?? { order: { id: "42", status: "NEW", ticker: "AAPL_US_EQ", side: "buy", quantity: 2, limitPrice: 105 } })
+    });
+  });
+  return requests;
 }

@@ -1,8 +1,8 @@
 # Privacy Policy
 
-_Last updated: 2026-11-29_
+_Last updated: 2026-12-19_
 
-OpenTrading is a paper-trading simulator. It does not execute real trades, does not provide investment advice, and market data is illustrative only. This policy explains what data the application processes, where it is stored, how long it is kept, and who it may be shared with.
+OpenTrading is primarily a paper-trading simulator. It does not execute real trades unless an operator enables optional Trading 212 order placement, does not provide investment advice, and market data is illustrative only. This policy explains what data the application processes, where it is stored, how long it is kept, and who it may be shared with.
 
 ## 1. Data we process
 
@@ -20,8 +20,12 @@ OpenTrading is a paper-trading simulator. It does not execute real trades, does 
 - Only masked account details (for example, a partially hidden IBAN) are displayed and stored (`src/core/banking.js`).
 - Transfers you initiate (deposit/withdrawal amount, currency, direction, IBAN, BIC, reference) are used to build ISO 20022 `pain.001` payment instructions and are not retained in unmasked form.
 
+### Brokerage data
+- If the operator connects a Trading 212 account (`src/server/broker-service.js`), its cash, positions, and account value are fetched with a server-side API key and cached in server memory for 30 seconds.
+- If real order placement is enabled for you, the orders you confirm (ticker, side, quantity, limit price) are sent to Trading 212. A pending order awaiting confirmation is held in server memory for at most 2 minutes.
+
 ### Audit log
-- Actions you take (sign-in, portfolio changes, bank connections, transfers) are recorded in a personal audit log you can view and export as CSV/JSON (`audit.html`, `src/audit.js`).
+- Actions you take (sign-in, portfolio changes, bank connections, transfers, broker order attempts) are recorded in a personal audit log you can view and export as CSV/JSON (`audit.html`, `src/audit.js`).
 - Audit entries are pseudonymized and scrubbed of personal data (emails, tokens, passwords, session identifiers, and banking details are redacted) before storage (`src/server/portfolio-repository.js`).
 - Audit entries are automatically deleted after a retention period (365 days by default, configurable via `AUDIT_RETENTION_DAYS`).
 

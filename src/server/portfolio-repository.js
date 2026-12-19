@@ -150,7 +150,7 @@ export class AuthStore {
   }
 
   async findSession(id) {
-    return this.sessions.findOne({ _id: id, expiresAt: { $gt: new Date() } }, { projection: { _id: 0, user: 1 } });
+    return this.sessions.findOne({ _id: id, expiresAt: { $gt: new Date() } }, { projection: { _id: 0, user: 1, createdAt: 1 } });
   }
 
   async deleteSession(id) {

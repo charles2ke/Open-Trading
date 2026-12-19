@@ -33,7 +33,7 @@ initBanking({
 });
 
 renderCash();
-initBrokerage();
+initBrokerage({ showToast });
 loadRemotePortfolio(localStorage, fetch).then((remotePortfolio) => {
   if (!remotePortfolio) return;
   portfolio = remotePortfolio;

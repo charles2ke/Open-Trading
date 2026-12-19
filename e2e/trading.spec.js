@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { stubBanking, stubBrokerage } from "./banking-fixtures.js";
+import { stubBanking, stubBrokerage, stubBrokerOrders } from "./banking-fixtures.js";
 
 test("shows a responsive global market dashboard", async ({ page }, testInfo) => {
   await page.clock.setFixedTime(new Date("2026-01-05T09:00:00"));
@@ -275,6 +275,12 @@ test("returns to the dashboard from the beginner's guide", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening), Demo$/ })).toBeVisible();
 });
 
+test("explains how to move from paper trading to real trades", async ({ page }) => {
+  await page.goto("/learn.html");
+  await page.getByText("From paper trading to real trades").click();
+  await expect(page.getByText("OpenTrading's dashboard only simulates orders. To trade with real money")).toBeVisible();
+});
+
 test("explains when bank connections are not configured", async ({ page }) => {
   await page.goto("/banking.html");
   await expect(page.getByRole("heading", { name: "Banking" })).toBeVisible();
@@ -323,6 +329,25 @@ test("rejects an invalid IBAN and sends a valid ISO 20022 transfer", async ({ pa
   await expect(page.locator("#cash-value")).toHaveText("$100,250.50");
 });
 
+test("asks the user to sign in again before a real transfer", async ({ page }) => {
+  await stubBanking(page);
+  await page.route("**/api/banking/transfers", (route) => route.fulfill({
+    status: 401,
+    contentType: "application/json",
+    body: JSON.stringify({ error: "For your security, sign in again to confirm this transfer." })
+  }));
+  await page.goto("/banking.html");
+  await page.getByRole("button", { name: "Transfer money" }).click();
+  await page.locator("#account-name").fill("Ada Lovelace");
+  await page.locator("#iban").fill("DE89 3704 0044 0532 0130 00");
+  await page.locator("#bic").fill("COBADEFFXXX");
+  await page.locator("#transfer-currency").selectOption("EUR");
+  await page.locator("#amount").fill("250.50");
+  await page.getByRole("button", { name: "Review & send transfer" }).click();
+  await expect(page.getByRole("alert")).toHaveText("For your security, sign in again to confirm this transfer.");
+  await expect(page.locator("#cash-value")).toHaveText("$100,000.00");
+});
+
 test("sends an Indian domestic transfer over IMPS", async ({ page }) => {
   await stubBanking(page);
   await page.goto("/banking.html");
@@ -350,6 +375,140 @@ test("shows the connected Trading 212 account", async ({ page }) => {
   await page.goto("/banking.html");
   await expect(page.getByText("Trading 212 · cash GBP 1500.25 · account value GBP 1720.25")).toBeVisible();
   await expect(page.getByText("AAPL_US_EQ")).toBeVisible();
+});
+
+test("hides real order placement unless the deployment enables it", async ({ page }) => {
+  await stubBanking(page);
+  await stubBrokerage(page);
+  await page.goto("/banking.html");
+  await expect(page.getByText("AAPL_US_EQ")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Place real order" })).toBeHidden();
+});
+
+test("closes an incomplete or invalid broker order", async ({ page }) => {
+  await stubBanking(page);
+  await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });
+  await page.goto("/banking.html");
+  const dialog = page.locator("#broker-order-dialog");
+  await page.getByRole("button", { name: "Place real order" }).click();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByRole("button", { name: "Place real order" }).click();
+  await page.locator("#broker-ticker").fill("AAPL_US_EQ");
+  await page.locator("#broker-limit-price").fill("0");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).not.toBeVisible();
+});
+
+test("shows all supported limit price decimals during confirmation", async ({ page }) => {
+  await stubBanking(page);
+  await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });
+  const requests = await stubBrokerOrders(page);
+  await page.goto("/banking.html");
+  await page.getByRole("button", { name: "Place real order" }).click();
+  await page.locator("#broker-ticker").fill("AAPL_US_EQ");
+  for (const [price, displayed] of [["0.0001", "0.0001"], ["1.2345", "1.2345"], ["1.2300", "1.23"]]) {
+    await page.locator("#broker-limit-price").fill(price);
+    await page.getByRole("button", { name: "Review order" }).click();
+    await expect(page.locator("#broker-review-summary")).toHaveText(`Buy 1 AAPL_US_EQ at GBP ${displayed} limit (LIVE)`);
+    await page.getByRole("button", { name: "Edit order" }).click();
+  }
+  expect(requests.filter((request) => request.path === "preview").map((request) => Number(request.body.limitPrice))).toEqual([0.0001, 1.2345, 1.23]);
+});
+
+test("reviews and confirms a real Trading 212 limit order", async ({ page }) => {
+  await stubBanking(page);
+  await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });
+  const requests = await stubBrokerOrders(page);
+  await page.goto("/banking.html");
+  await page.getByRole("button", { name: "Place real order" }).click();
+  await expect(page.getByText("up to GBP 500.00 per order")).toBeVisible();
+  await page.locator("#broker-ticker").fill("aapl_us_eq");
+  await page.locator("#broker-quantity").fill("2");
+  await page.locator("#broker-limit-price").fill("105");
+  await page.getByRole("button", { name: "Review order" }).click();
+  await expect(page.getByText("real money on your LIVE Trading 212 account")).toBeVisible();
+  await expect(page.locator("#broker-review-summary")).toHaveText("Buy 2 AAPL_US_EQ at GBP 105.00 limit (LIVE)");
+  await expect(page.locator("#broker-review-value")).toHaveText("GBP 210.00");
+  await expect(page.locator("#broker-ticker")).toBeDisabled();
+  expect(requests.filter((request) => request.path === "orders")).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Confirm real order" }).click();
+  await expect(page.locator("#toast")).toHaveText("Trading 212 buy order for 2 AAPL_US_EQ sent (NEW)");
+  await expect(page.locator("#broker-order-dialog")).not.toBeVisible();
+  expect(requests.at(-1)).toEqual({ path: "orders", body: { confirmationToken: "token-1" } });
+});
+
+for (const succeeds of [true, false]) {
+  test(`blocks concurrent order actions until placement ${succeeds ? "succeeds" : "fails"}`, async ({ page }) => {
+    await stubBanking(page);
+    await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });
+    const requests = await stubBrokerOrders(page);
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    let placements = 0;
+    await page.route((url) => url.pathname.endsWith("/api/broker/orders"), async (route) => {
+      placements += 1;
+      await pending;
+      await route.fulfill({
+        status: succeeds ? 201 : 409,
+        contentType: "application/json",
+        body: JSON.stringify(succeeds
+          ? { order: { side: "buy", quantity: 1, ticker: "AAPL_US_EQ", status: "NEW" } }
+          : { error: "Order refused." })
+      });
+    });
+    await page.goto("/banking.html");
+    await page.getByRole("button", { name: "Place real order" }).click();
+    await page.locator("#broker-ticker").fill("AAPL_US_EQ");
+    await page.locator("#broker-limit-price").fill("100");
+    await page.getByRole("button", { name: "Review order" }).click();
+    await page.getByRole("button", { name: "Confirm real order" }).click();
+    await expect.poll(() => placements).toBe(1);
+    await expect(page.locator("#broker-order-confirm")).toBeDisabled();
+    await expect(page.locator("#broker-order-edit")).toBeDisabled();
+    await expect(page.locator("#broker-order-form [value=cancel]")).toBeDisabled();
+    await expect(page.locator("#open-broker-order")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await page.locator("#broker-order-form").evaluate((form) => {
+      for (const value of ["confirm", "edit", "cancel", "review"]) {
+        form.dispatchEvent(new SubmitEvent("submit", {
+          bubbles: true, cancelable: true, submitter: form.querySelector(`[value="${value}"]`)
+        }));
+      }
+    });
+    await expect(page.locator("#broker-order-dialog")).toBeVisible();
+    await expect(page.locator("#broker-order-review")).toBeVisible();
+    expect(placements).toBe(1);
+    expect(requests.filter((request) => request.path === "preview")).toHaveLength(1);
+    release();
+    if (succeeds) {
+      await expect(page.locator("#broker-order-dialog")).not.toBeVisible();
+      await expect(page.locator("#toast")).toContainText("sent (NEW)");
+    } else {
+      await expect(page.locator("#broker-order-error")).toHaveText("Order refused.");
+      await expect(page.locator("#broker-ticker")).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Review order" })).toBeVisible();
+    }
+    await expect(page.locator("#open-broker-order")).toBeEnabled();
+  });
+}
+
+test("shows why a real order was refused", async ({ page }) => {
+  await stubBanking(page);
+  await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });
+  await stubBrokerOrders(page, { placeStatus: 401, placeBody: { error: "For your security, sign in again to place a real order." } });
+  await page.goto("/banking.html");
+  await page.getByRole("button", { name: "Place real order" }).click();
+  await page.locator("#broker-ticker").fill("AAPL_US_EQ");
+  await page.locator("#broker-limit-price").fill("100");
+  await page.getByRole("button", { name: "Review order" }).click();
+  await page.getByRole("button", { name: "Edit order" }).click();
+  await expect(page.locator("#broker-ticker")).toBeEnabled();
+  await page.getByRole("button", { name: "Review order" }).click();
+  await page.getByRole("button", { name: "Confirm real order" }).click();
+  await expect(page.locator("#broker-order-error")).toHaveText("For your security, sign in again to place a real order.");
+  await expect(page.getByRole("button", { name: "Review order" })).toBeVisible();
 });
 
 test("requires sign-in before checking Trading 212 configuration", async ({ page }) => {
