@@ -33,6 +33,9 @@ test("provider settings require an API key and select the environment", () => {
   assert.equal(brokerProviderSettings({ ...environment, TRADING212_ENVIRONMENT: "DEMO" }).baseUrl, "https://demo.trading212.com/api/v0/");
   assert.equal(brokerProviderSettings({ ...environment, TRADING212_ENVIRONMENT: "sandbox" }).baseUrl, "https://live.trading212.com/api/v0/");
   assert.equal(brokerProviderSettings({ ...environment, TRADING212_API_URL: "https://proxy.example.com/v0" }).baseUrl, "https://proxy.example.com/v0");
+  assert.equal(brokerProviderSettings({ ...environment, TRADING212_ENVIRONMENT: "demo", TRADING212_API_URL: "https://live.trading212.com/api/v0/" }).mode, "live");
+  assert.equal(brokerProviderSettings({ ...environment, TRADING212_ENVIRONMENT: "live", TRADING212_API_URL: "https://demo.trading212.com/api/v0/" }).mode, "demo");
+  assert.equal(brokerProviderSettings({ ...environment, TRADING212_ENVIRONMENT: "demo", TRADING212_API_URL: "https://proxy.example.com/v0" }).mode, "live");
 });
 
 test("an unconfigured service refuses to call Trading 212", async () => {

@@ -16,7 +16,7 @@ import { createMarketDataService } from "../src/server/market-data-service.js";
 import { createNewsService } from "../src/server/news-service.js";
 import { connectDataStore } from "../src/server/portfolio-repository.js";
 import { createSecuritiesCache } from "../src/server/securities-cache.js";
-import { ConfirmationStore, isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
+import { brokerOrderLimiters, ConfirmationStore, isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
 
 const root = process.env.SERVE_DIR || process.cwd();
 const port = Number(process.env.PORT || 4173);
@@ -49,7 +49,7 @@ const fxService = createFxService(process.env);
 const realMoney = realMoneySettings(process.env);
 const transferLimiter = new RateLimiter(realMoney.rateLimit, realMoney.rateWindowMs);
 const brokerOrders = brokerOrderSettings(process.env);
-const orderLimiter = new RateLimiter(realMoney.rateLimit, realMoney.rateWindowMs);
+const orderLimiters = brokerOrderLimiters(realMoney);
 const orderConfirmations = new ConfirmationStore();
 const allowedOriginHosts = trustedHosts(process.env.APP_BASE_URL);
 
@@ -334,7 +334,7 @@ async function handleBrokerOrder(request, response, pathname) {
   if (!isRecentSignIn(session.signedInAt, Date.now(), realMoney.reauthMs)) {
     return refuse(401, "reauthentication-required", "For your security, sign in again to place a real order.");
   }
-  if (!orderLimiter.attempt(session.user.id)) {
+  if (!orderLimiters[action].attempt(session.user.id)) {
     response.setHeader("Retry-After", String(Math.ceil(realMoney.rateWindowMs / 1000)));
     return refuse(429, "rate-limited", "Too many order attempts. Wait a few minutes and try again.");
   }

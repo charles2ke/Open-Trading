@@ -284,7 +284,7 @@ The Banking page also shows a view of a Trading 212 account (cash, open position
 TRADING212_API_KEY='...' TRADING212_ENVIRONMENT='demo' npm run dev
 ```
 
-`TRADING212_ENVIRONMENT` accepts `live` (default) or `demo`, and `TRADING212_API_URL` can override the base URL. Because the summary comes from the deployment's own server-side API key, `GET /api/broker/summary` requires a signed-in session and returns `401` otherwise. Without a key, it returns `503` and the page explains that Trading 212 is not configured.
+`TRADING212_ENVIRONMENT` accepts `live` (default) or `demo`, and `TRADING212_API_URL` can override the base URL. Order reviews show a demo warning only for the standard demo URL; all other overrides are treated as live. Because the summary comes from the deployment's own server-side API key, `GET /api/broker/summary` requires a signed-in session and returns `401` otherwise. Without a key, it returns `503` and the page explains that Trading 212 is not configured.
 
 #### Real order placement
 
@@ -303,7 +303,7 @@ Every order goes through these safeguards:
 - **Limit orders only**, valid for the trading day, so an order never fills above (buy) or below (sell) the price you set. Quantity, ticker, and limit price are validated on the server, and the order value (quantity × limit price) may not exceed `TRADING212_MAX_ORDER_VALUE`.
 - **Allow-listed, signed-in users.** Users not listed in `TRADING212_ORDER_USERS` get `403` and never see the order button.
 - **Review, then confirm.** `POST /api/broker/orders/preview` validates the order and returns a single-use confirmation token that expires after 2 minutes and only works for the same user. `POST /api/broker/orders` places exactly the reviewed order and accepts nothing else.
-- **A recent sign-in, a rate limit, and same-origin requests**, using the same `REAL_MONEY_REAUTH_MINUTES` and `REAL_MONEY_RATE_LIMIT` settings as bank transfers (counted separately).
+- **A recent sign-in, a rate limit, and same-origin requests**, using the same `REAL_MONEY_REAUTH_MINUTES` and `REAL_MONEY_RATE_LIMIT` settings as bank transfers (previews, placements, and transfers are counted separately).
 - **No automatic retries.** If Trading 212 does not confirm an order (for example after a timeout), OpenTrading reports the failure and asks you to check your Trading 212 account before trying again, because the order may still have been placed.
 - **Audit log.** Every preview and order attempt is recorded with the user, outcome, and reason.
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ConfirmationStore, isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
+import { brokerOrderLimiters, ConfirmationStore, isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
 
 test("reads real-money settings with safe defaults and bounds", () => {
   assert.deepEqual(realMoneySettings({}), { reauthMs: 15 * 60_000, rateLimit: 5, rateWindowMs: 10 * 60_000 });
@@ -57,6 +57,16 @@ test("rate limits attempts per key within a sliding window", () => {
   assert.equal(limiter.hits.size, 2);
   assert.equal(limiter.hits.has("b"), false);
   assert.equal(new RateLimiter(1, 1_000).attempt("x"), true);
+});
+
+test("limits previews and placements independently per user", () => {
+  const limiters = brokerOrderLimiters(realMoneySettings({ REAL_MONEY_RATE_LIMIT: "1" }));
+  assert.equal(limiters["broker.order.preview"].attempt("user:a"), true);
+  assert.equal(limiters["broker.order.preview"].attempt("user:a"), false);
+  assert.equal(limiters["broker.order"].attempt("user:a"), true);
+  assert.equal(limiters["broker.order"].attempt("user:a"), false);
+  assert.equal(limiters["broker.order.preview"].attempt("user:b"), true);
+  assert.equal(limiters["broker.order"].attempt("user:b"), true);
 });
 
 test("issues single-use, owner-bound, expiring confirmation tokens", () => {

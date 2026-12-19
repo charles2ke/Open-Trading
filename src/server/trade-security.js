@@ -71,6 +71,13 @@ export class RateLimiter {
   }
 }
 
+export function brokerOrderLimiters(settings) {
+  return {
+    "broker.order.preview": new RateLimiter(settings.rateLimit, settings.rateWindowMs),
+    "broker.order": new RateLimiter(settings.rateLimit, settings.rateWindowMs)
+  };
+}
+
 export class ConfirmationStore {
   constructor(ttlMs = 2 * MINUTE_MS, now = () => Date.now(), createToken = () => randomBytes(32).toString("base64url"), maxEntries = 1_000) {
     this.ttlMs = ttlMs;

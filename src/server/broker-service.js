@@ -14,7 +14,7 @@ export function brokerProviderSettings(environment) {
   if (!apiKey) return null;
   const mode = String(environment.TRADING212_ENVIRONMENT || "live").toLowerCase();
   const baseUrl = environment.TRADING212_API_URL || ENVIRONMENT_URLS[mode] || ENVIRONMENT_URLS.live;
-  return { apiKey, baseUrl, mode: mode === "demo" ? "demo" : "live" };
+  return { apiKey, baseUrl, mode: baseUrl === ENVIRONMENT_URLS.demo ? "demo" : "live" };
 }
 
 export function brokerOrderSettings(environment) {
