@@ -275,6 +275,12 @@ test("returns to the dashboard from the beginner's guide", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening), Demo$/ })).toBeVisible();
 });
 
+test("explains how to move from paper trading to real trades", async ({ page }) => {
+  await page.goto("/learn.html");
+  await page.getByText("From paper trading to real trades").click();
+  await expect(page.getByText("OpenTrading only simulates orders. To trade with real money")).toBeVisible();
+});
+
 test("explains when bank connections are not configured", async ({ page }) => {
   await page.goto("/banking.html");
   await expect(page.getByRole("heading", { name: "Banking" })).toBeVisible();

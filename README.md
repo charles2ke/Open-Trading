@@ -16,6 +16,7 @@ See the [architecture documentation](docs/architecture.md) for the client, serve
 - [Features](#features)
 - [Quick start](#quick-start)
 - [Screenshots](#screenshots)
+- [Real-world trading](#real-world-trading)
 - [Configuration](#configuration)
 - [Project structure](#project-structure)
 - [Quality](#quality)
@@ -157,6 +158,17 @@ Indian rupee transfers switch the dialog to account number and IFSC fields and s
 | Desktop | Mobile |
 | --- | --- |
 | ![Audit log page listing recorded account activity with filters and download buttons](e2e/screenshots/audit-log-desktop.png) | ![Audit log page on mobile](e2e/screenshots/audit-log-mobile.png) |
+
+## Real-world trading
+
+OpenTrading is a paper-trading simulator: it never sends orders to a broker or crypto exchange, and its cash and positions are not real money. To trade for real:
+
+1. **Practise first.** Use OpenTrading's paper portfolio (or a broker's demo account) to learn order types, position sizing, and how fees and price moves affect returns.
+2. **Open an account with a regulated broker or exchange.** Check that it is authorised by the regulator where you live (for example the SEC/FINRA in the US, the FCA in the UK, the Central Bank of Ireland or another EU national regulator, or SEBI in India), and complete its identity checks.
+3. **Fund the account and place orders in the broker's own app or website.** Real orders, deposits, and withdrawals happen there, under the broker's terms, fees, and investor protections. Start small and review costs and taxes before each trade.
+4. **Optionally follow the account in OpenTrading.** If you use Trading 212, set `TRADING212_API_KEY` (see [Trading 212](#trading-212)) to show the real account's cash, positions, and account value on the Banking page. This view is read-only: OpenTrading still cannot place, change, or cancel real orders.
+
+Real trading can lose money. Nothing in OpenTrading is investment advice; read the [Terms of Service](TERMS.md) and the [investor concepts guide](docs/investor-concepts.md#from-paper-trading-to-real-trades).
 
 ## Configuration
 
