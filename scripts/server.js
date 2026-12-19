@@ -360,7 +360,7 @@ async function handleBrokerOrder(request, response, pathname) {
   }
 
   const order = orderConfirmations.consume(session.user.id, body?.confirmationToken);
-  if (!order) return refuse(409, "confirmation-invalid", "This order confirmation has expired. Review the order again.");
+  if (!order) return refuse(409, "confirmation-invalid", "This order confirmation has expired or was already used. Review the order again.");
   let placed;
   try {
     placed = await brokerService.placeLimitOrder(order);
