@@ -4,7 +4,7 @@ A fast, secure, installable paper-trading experience for global stock exchanges 
 
 **Live site:** <https://charles2ke.github.io/OpenTrading/>
 
-> **Simulation only:** OpenTrading does not execute real trades or provide investment advice. Market data is illustrative until a market-data provider is configured, and orders are never sent to a broker or crypto exchange.
+> **Simulation by default:** the dashboard's orders are simulated and OpenTrading does not provide investment advice. Market data is illustrative until a market-data provider is configured. Real orders are only possible through the optional [Trading 212 order placement](#real-order-placement), which is off unless the operator explicitly enables it for named users.
 
 New to investing? Read the [beginner's investor concepts guide](docs/investor-concepts.md) for plain-language explanations and examples of stocks, cryptocurrencies, short selling, calls, puts, and more. The same guide is available on the website on its own **Learn** page.
 
@@ -47,7 +47,7 @@ The Progressive Web App uses one reviewed codebase across all platforms, works o
 - Deposit and withdraw cash with ISO 20022 transfer instructions over SEPA, SWIFT, and the Indian IMPS and RTGS rails
 - Optional live exchange rates that convert foreign-currency bank transfers into the portfolio cash balance
 - Optional live market data: real quotes refresh the market movers, holdings, and order ticket when a provider is configured
-- Read-only Trading 212 brokerage integration showing live cash, positions, and account value
+- Trading 212 brokerage integration showing live cash, positions, and account value, with optional, safeguarded real limit-order placement
 - Institutional research workspace on a dedicated Research page: stock screener, DCF valuation, earnings intelligence, technical analysis, quantitative pattern research, competitive landscape, dividend analysis, portfolio construction, portfolio risk, macro impact, watchlists, and saved research reports
 - Every research figure is calculated by a deterministic analytics engine and tagged with its provider, source, and as-of timestamp; unavailable metrics are reported as missing instead of being estimated
 - Built-in beginner's guide to investing concepts on a dedicated Learn page
@@ -137,6 +137,8 @@ The Research page runs the whole research workflow — discover, research, value
 
 ![Connect a bank dialog listing supported countries and the banks available in the selected country](e2e/screenshots/connect-bank-desktop.png)
 
+![Real Trading 212 order review with a live-account warning, the order summary, and the confirm button](e2e/screenshots/broker-order-desktop.png)
+
 Indian rupee transfers switch the dialog to account number and IFSC fields and settle over IMPS or RTGS.
 
 | Desktop | Mobile |
@@ -161,12 +163,12 @@ Indian rupee transfers switch the dialog to account number and IFSC fields and s
 
 ## Real-world trading
 
-OpenTrading is a paper-trading simulator: it never sends orders to a broker or crypto exchange, and its cash and positions are not real money. To trade for real:
+OpenTrading's dashboard is a paper-trading simulator: its orders never reach a broker or crypto exchange, and its cash and positions are not real money. To trade for real:
 
 1. **Practise first.** Use OpenTrading's paper portfolio (or a broker's demo account) to learn order types, position sizing, and how fees and price moves affect returns.
 2. **Open an account with a regulated broker or exchange.** Check that it is authorised by the regulator where you live (for example the SEC/FINRA in the US, the FCA in the UK, the Central Bank of Ireland or another EU national regulator, or SEBI in India), and complete its identity checks.
 3. **Fund the account and place orders in the broker's own app or website.** Real orders, deposits, and withdrawals happen there, under the broker's terms, fees, and investor protections. Start small and review costs and taxes before each trade.
-4. **Optionally follow the account in OpenTrading.** If you use Trading 212, set `TRADING212_API_KEY` (see [Trading 212](#trading-212)) to show the real account's cash, positions, and account value on the Banking page. This view is read-only: OpenTrading still cannot place, change, or cancel real orders.
+4. **Optionally follow the account in OpenTrading.** If you use Trading 212, set `TRADING212_API_KEY` (see [Trading 212](#trading-212)) to show the real account's cash, positions, and account value on the Banking page. An operator can also enable [real order placement](#real-order-placement) for named users; orders can be placed but not changed or cancelled from OpenTrading.
 
 Real trading can lose money. Nothing in OpenTrading is investment advice; read the [Terms of Service](TERMS.md) and the [investor concepts guide](docs/investor-concepts.md#from-paper-trading-to-real-trades).
 
@@ -186,8 +188,9 @@ Every integration is optional and disabled until its key is set. Keys stay serve
 | `MARKET_DATA_API_KEY`, `MARKET_DATA_PROVIDER`, `MARKET_DATA_API_URL` | Live quotes | illustrative prices, `finnhub` |
 | `FX_RATES_API_KEY`, `FX_RATES_PROVIDER`, `FX_RATES_API_URL`, `FX_RATES_BASE` | Currency conversion | 1:1 settlement, `exchangerate`, `USD` |
 | `NEWSAPI_KEY`, `TWITTER_BEARER_TOKEN` | News feed sources | disabled |
-| `TRADING212_API_KEY`, `TRADING212_ENVIRONMENT`, `TRADING212_API_URL` | Read-only brokerage view | disabled, `live` |
-| `REAL_MONEY_REAUTH_MINUTES`, `REAL_MONEY_RATE_LIMIT` | Real-money safeguards for bank transfers | `15` minutes, `5` per 10 minutes |
+| `TRADING212_API_KEY`, `TRADING212_ENVIRONMENT`, `TRADING212_API_URL` | Trading 212 account view | disabled, `live` |
+| `TRADING212_ORDERS_ENABLED`, `TRADING212_ORDER_USERS`, `TRADING212_MAX_ORDER_VALUE` | Real Trading 212 order placement | disabled, none, `500` |
+| `REAL_MONEY_REAUTH_MINUTES`, `REAL_MONEY_RATE_LIMIT` | Real-money safeguards for bank transfers and broker orders | `15` minutes, `5` per 10 minutes |
 
 ### MongoDB
 
@@ -275,13 +278,36 @@ Either variable is enough. Without both, `GET /api/news` returns `503` and the p
 
 ### Trading 212
 
-The Banking page also shows a read-only view of a Trading 212 account (cash, open positions, and account value). Create an API key in the Trading 212 app and keep it server-side:
+The Banking page also shows a view of a Trading 212 account (cash, open positions, and account value). Create an API key in the Trading 212 app and keep it server-side:
 
 ```bash
 TRADING212_API_KEY='...' TRADING212_ENVIRONMENT='demo' npm run dev
 ```
 
-`TRADING212_ENVIRONMENT` accepts `live` (default) or `demo`, and `TRADING212_API_URL` can override the base URL. Because the summary comes from the deployment's own server-side API key, `GET /api/broker/summary` requires a signed-in session and returns `401` otherwise. Without a key, it returns `503` and the page explains that Trading 212 is not configured. OpenTrading never places real orders through the API.
+`TRADING212_ENVIRONMENT` accepts `live` (default) or `demo`, and `TRADING212_API_URL` can override the base URL. Because the summary comes from the deployment's own server-side API key, `GET /api/broker/summary` requires a signed-in session and returns `401` otherwise. Without a key, it returns `503` and the page explains that Trading 212 is not configured.
+
+#### Real order placement
+
+Real orders are **off by default**. To let specific users place real Trading 212 orders from the Banking page, set all of:
+
+```bash
+TRADING212_ORDERS_ENABLED='true'
+TRADING212_ORDER_USERS='user:3f2a…,user:9b41…'   # pseudonymous IDs from GET /auth/session
+TRADING212_MAX_ORDER_VALUE='250'                 # per order, in the account currency (default 500, up to 100000)
+```
+
+The API key must have order-placement permission in the Trading 212 app. Test with `TRADING212_ENVIRONMENT='demo'` first: orders on a live key use real money, and Trading 212 only accepts API orders for Invest and Stocks ISA accounts.
+
+Every order goes through these safeguards:
+
+- **Limit orders only**, valid for the trading day, so an order never fills above (buy) or below (sell) the price you set. Quantity, ticker, and limit price are validated on the server, and the order value (quantity × limit price) may not exceed `TRADING212_MAX_ORDER_VALUE`.
+- **Allow-listed, signed-in users.** Users not listed in `TRADING212_ORDER_USERS` get `403` and never see the order button.
+- **Review, then confirm.** `POST /api/broker/orders/preview` validates the order and returns a single-use confirmation token that expires after 2 minutes and only works for the same user. `POST /api/broker/orders` places exactly the reviewed order and accepts nothing else.
+- **A recent sign-in, a rate limit, and same-origin requests**, using the same `REAL_MONEY_REAUTH_MINUTES` and `REAL_MONEY_RATE_LIMIT` settings as bank transfers (counted separately).
+- **No automatic retries.** If Trading 212 does not confirm an order (for example after a timeout), OpenTrading reports the failure and asks you to check your Trading 212 account before trying again, because the order may still have been placed.
+- **Audit log.** Every preview and order attempt is recorded with the user, outcome, and reason.
+
+Orders are executed by Trading 212 under its own terms; OpenTrading cannot change or cancel them. Use the Trading 212 app to manage open orders.
 
 ### Desktop apps
 

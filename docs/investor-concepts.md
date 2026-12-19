@@ -118,7 +118,7 @@ Potential return usually comes with risk. Before any trade, consider how much co
 
 ## From paper trading to real trades
 
-OpenTrading only simulates orders. To trade with real money, you open an account with a regulated broker or crypto exchange, fund it, and place orders in that provider's own app or website. Check that the provider is authorised by the regulator where you live, understand its fees, and start with amounts you can afford to lose. Real orders can fill at different prices than paper orders, especially when markets move quickly.
+OpenTrading's dashboard only simulates orders. To trade with real money, you open an account with a regulated broker or crypto exchange, fund it, and place orders in that provider's own app or website. Check that the provider is authorised by the regulator where you live, understand its fees, and start with amounts you can afford to lose. Real orders can fill at different prices than paper orders, especially when markets move quickly.
 
 **Example:** After practising in OpenTrading, an investor opens a regulated brokerage account, deposits $200, and buys one share at $150 in the broker's app. If the broker charges a $1 fee, the investor's cost is $151, and the trade must rise above that before it shows a profit.
 
