@@ -3,19 +3,20 @@ import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { applyTransfer, validateTransfer } from "../src/core/banking.js";
+import { normalizeBrokerOrder, validateBrokerOrder } from "../src/core/brokerage.js";
 import { BASE_CURRENCY, normalizeCurrency, requestedCurrencies } from "../src/core/fx.js";
 import { mergeInstitutions } from "../src/core/institutions.js";
 import { MAX_QUOTE_SYMBOLS, mergeQuotes } from "../src/core/quotes.js";
 import { createPortfolio, getInstrument, instruments, isPortfolio } from "../src/core/trading.js";
 import { AuthService, providerSettings, sessionCookie } from "../src/server/auth.js";
 import { createBankService } from "../src/server/bank-service.js";
-import { createBrokerService } from "../src/server/broker-service.js";
+import { brokerOrderSettings, canPlaceBrokerOrders, createBrokerService } from "../src/server/broker-service.js";
 import { createFxService } from "../src/server/fx-service.js";
 import { createMarketDataService } from "../src/server/market-data-service.js";
 import { createNewsService } from "../src/server/news-service.js";
 import { connectDataStore } from "../src/server/portfolio-repository.js";
 import { createSecuritiesCache } from "../src/server/securities-cache.js";
-import { isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
+import { ConfirmationStore, isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
 
 const root = process.env.SERVE_DIR || process.cwd();
 const port = Number(process.env.PORT || 4173);
@@ -47,6 +48,9 @@ const marketDataService = createMarketDataService(process.env);
 const fxService = createFxService(process.env);
 const realMoney = realMoneySettings(process.env);
 const transferLimiter = new RateLimiter(realMoney.rateLimit, realMoney.rateWindowMs);
+const brokerOrders = brokerOrderSettings(process.env);
+const orderLimiter = new RateLimiter(realMoney.rateLimit, realMoney.rateWindowMs);
+const orderConfirmations = new ConfirmationStore();
 const allowedOriginHosts = trustedHosts(process.env.APP_BASE_URL);
 
 function sendJson(response, status, value) {
@@ -292,7 +296,10 @@ function validateTransferBeforeFx(portfolio, transfer) {
   return validateTransfer({ ...portfolio, cash: Number.POSITIVE_INFINITY }, transfer);
 }
 
+const BROKER_ORDER_ROUTES = new Set(["/api/broker/orders/preview", "/api/broker/orders"]);
+
 async function handleBrokerApi(request, response, pathname) {
+  if (BROKER_ORDER_ROUTES.has(pathname)) return handleBrokerOrder(request, response, pathname);
   if (request.method !== "GET") {
     response.setHeader("Allow", "GET");
     return sendJson(response, 405, { error: "Method not allowed." });
@@ -302,7 +309,71 @@ async function handleBrokerApi(request, response, pathname) {
   const user = await authService?.current(request.headers.cookie);
   if (!user) return sendJson(response, 401, { error: "Sign in to view the Trading 212 account." });
   if (!brokerService.isConfigured()) return sendJson(response, 503, { error: "Trading 212 is not configured." });
-  return sendJson(response, 200, await brokerService.summary());
+  const summary = await brokerService.summary();
+  const orders = { enabled: canPlaceBrokerOrders(brokerOrders, user.id), maxOrderValue: brokerOrders.maxOrderValue };
+  return sendJson(response, 200, { ...summary, orders });
+}
+
+async function handleBrokerOrder(request, response, pathname) {
+  if (request.method !== "POST") {
+    response.setHeader("Allow", "POST");
+    return sendJson(response, 405, { error: "Method not allowed." });
+  }
+  const auditRepository = (await dataStorePromise)?.audit;
+  const action = pathname.endsWith("/preview") ? "broker.order.preview" : "broker.order";
+  const session = await (await authServicePromise)?.currentSession(request.headers.cookie);
+  const actor = session?.user.id ?? "anonymous";
+  const refuse = async (status, reason, error) => {
+    await auditActivity(auditRepository, { action, actor, status: "failure", metadata: { reason } });
+    return sendJson(response, status, { error });
+  };
+  if (!session) return refuse(401, "sign-in-required", "Sign in to place real orders.");
+  if (!brokerService.isConfigured()) return refuse(503, "not-configured", "Trading 212 is not configured.");
+  if (!canPlaceBrokerOrders(brokerOrders, session.user.id)) return refuse(403, "not-permitted", "Real order placement is not enabled for this account.");
+  if (!isJsonContentType(request.headers["content-type"])) return refuse(415, "invalid-content-type", "JSON content is required.");
+  if (!isRecentSignIn(session.signedInAt, Date.now(), realMoney.reauthMs)) {
+    return refuse(401, "reauthentication-required", "For your security, sign in again to place a real order.");
+  }
+  if (!orderLimiter.attempt(session.user.id)) {
+    response.setHeader("Retry-After", String(Math.ceil(realMoney.rateWindowMs / 1000)));
+    return refuse(429, "rate-limited", "Too many order attempts. Wait a few minutes and try again.");
+  }
+  let body;
+  try {
+    body = await readJson(request);
+  } catch {
+    return refuse(400, "invalid-body", "Invalid order request.");
+  }
+
+  if (action === "broker.order.preview") {
+    const order = normalizeBrokerOrder(body);
+    const validationError = validateBrokerOrder(order, brokerOrders.maxOrderValue);
+    if (validationError) return refuse(422, validationError, validationError);
+    const { token, expiresAt } = orderConfirmations.issue(session.user.id, order);
+    await auditActivity(auditRepository, { action, actor, status: "success", metadata: { ticker: order.ticker, side: order.side } });
+    return sendJson(response, 200, {
+      order,
+      environment: brokerService.settings.mode,
+      confirmationToken: token,
+      expiresAt: expiresAt.toISOString()
+    });
+  }
+
+  const order = orderConfirmations.consume(session.user.id, body?.confirmationToken);
+  if (!order) return refuse(409, "confirmation-invalid", "This order confirmation has expired. Review the order again.");
+  let placed;
+  try {
+    placed = await brokerService.placeLimitOrder(order);
+  } catch {
+    return refuse(502, "broker-error", "Trading 212 did not confirm this order. Check your Trading 212 account before trying again.");
+  }
+  await auditActivity(auditRepository, {
+    action,
+    actor,
+    status: "success",
+    metadata: { ticker: placed.ticker, side: placed.side, quantity: placed.quantity, limitPrice: placed.limitPrice, brokerOrderId: placed.id, brokerStatus: placed.status }
+  });
+  return sendJson(response, 201, { order: placed });
 }
 
 async function handleBankingApi(request, response, pathname, requestUrl) {

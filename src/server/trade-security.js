@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 const MINUTE_MS = 60_000;
 const DEFAULT_REAUTH_MINUTES = 15;
 const MAX_REAUTH_MINUTES = 8 * 60;
@@ -66,5 +68,33 @@ export class RateLimiter {
     this.hits.set(key, recent);
     if (this.hits.size > this.maxKeys) this.hits.delete(this.hits.keys().next().value);
     return allowed;
+  }
+}
+
+export class ConfirmationStore {
+  constructor(ttlMs = 2 * MINUTE_MS, now = () => Date.now(), createToken = () => randomBytes(32).toString("base64url"), maxEntries = 1_000) {
+    this.ttlMs = ttlMs;
+    this.now = now;
+    this.createToken = createToken;
+    this.maxEntries = maxEntries;
+    this.entries = new Map();
+  }
+
+  issue(owner, payload) {
+    const time = this.now();
+    for (const [token, entry] of this.entries) if (entry.expiresAt <= time) this.entries.delete(token);
+    const token = this.createToken();
+    this.entries.set(token, { owner, payload, expiresAt: time + this.ttlMs });
+    if (this.entries.size > this.maxEntries) this.entries.delete(this.entries.keys().next().value);
+    return { token, expiresAt: new Date(time + this.ttlMs) };
+  }
+
+  consume(owner, token) {
+    if (typeof token !== "string" || !token) return null;
+    const entry = this.entries.get(token);
+    if (!entry) return null;
+    this.entries.delete(token);
+    if (entry.owner !== owner || entry.expiresAt <= this.now()) return null;
+    return entry.payload;
   }
 }

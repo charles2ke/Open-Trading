@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
+import { ConfirmationStore, isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
 
 test("reads real-money settings with safe defaults and bounds", () => {
   assert.deepEqual(realMoneySettings({}), { reauthMs: 15 * 60_000, rateLimit: 5, rateWindowMs: 10 * 60_000 });
@@ -57,4 +57,38 @@ test("rate limits attempts per key within a sliding window", () => {
   assert.equal(limiter.hits.size, 2);
   assert.equal(limiter.hits.has("b"), false);
   assert.equal(new RateLimiter(1, 1_000).attempt("x"), true);
+});
+
+test("issues single-use, owner-bound, expiring confirmation tokens", () => {
+  let time = 1_000;
+  let counter = 0;
+  const store = new ConfirmationStore(100, () => time, () => `token-${++counter}`, 2);
+  const first = store.issue("user:a", { order: 1 });
+  assert.deepEqual(first, { token: "token-1", expiresAt: new Date(1_100) });
+  assert.equal(store.consume("user:b", "token-1"), null);
+  assert.equal(store.consume("user:a", "token-1"), null, "a token is discarded after any attempt");
+
+  store.issue("user:a", { order: 2 });
+  assert.deepEqual(store.consume("user:a", "token-2"), { order: 2 });
+  assert.equal(store.consume("user:a", "token-2"), null);
+  assert.equal(store.consume("user:a", ""), null);
+  assert.equal(store.consume("user:a", undefined), null);
+
+  store.issue("user:a", { order: 3 });
+  time += 100;
+  assert.equal(store.consume("user:a", "token-3"), null);
+
+  store.issue("user:a", { order: 4 });
+  time += 200;
+  store.issue("user:a", { order: 5 });
+  assert.equal(store.entries.has("token-4"), false, "expired tokens are pruned");
+  store.issue("user:a", { order: 6 });
+  store.issue("user:a", { order: 7 });
+  assert.equal(store.entries.size, 2);
+  assert.equal(store.consume("user:a", "token-5"), null);
+
+  const real = new ConfirmationStore();
+  const issued = real.issue("user:a", {});
+  assert.match(issued.token, /^[\w-]{43}$/);
+  assert.deepEqual(real.consume("user:a", issued.token), {});
 });

@@ -66,3 +66,37 @@ export function summarizeBrokerAccount(cash, positions) {
     positions: Object.freeze(holdings)
   });
 }
+
+export const BROKER_ORDER_SIDES = Object.freeze(["buy", "sell"]);
+export const MAX_BROKER_ORDER_QUANTITY = 10_000;
+const BROKER_TICKER_PATTERN = /^[A-Z0-9][A-Z0-9._-]{0,31}$/;
+
+function hasAtMostDecimals(value, decimals) {
+  const scale = 10 ** decimals;
+  return Math.abs(Math.round(value * scale) - value * scale) < 1e-6;
+}
+
+export function normalizeBrokerOrder(input) {
+  const quantityValue = Number(input?.quantity);
+  const limitPrice = Number(input?.limitPrice);
+  return Object.freeze({
+    ticker: String(input?.ticker ?? "").trim().toUpperCase(),
+    side: String(input?.side ?? "").trim().toLowerCase(),
+    quantity: quantityValue,
+    limitPrice,
+    value: Number.isFinite(quantityValue) && Number.isFinite(limitPrice) ? money(quantityValue * limitPrice) : 0
+  });
+}
+
+export function validateBrokerOrder(order, maxOrderValue) {
+  if (!BROKER_TICKER_PATTERN.test(order.ticker)) return "Enter a valid Trading 212 ticker, such as AAPL_US_EQ.";
+  if (!BROKER_ORDER_SIDES.includes(order.side)) return "Choose buy or sell.";
+  if (!Number.isFinite(order.quantity) || order.quantity <= 0 || order.quantity > MAX_BROKER_ORDER_QUANTITY || !hasAtMostDecimals(order.quantity, 8)) {
+    return `Enter a quantity between 0.00000001 and ${MAX_BROKER_ORDER_QUANTITY} with up to eight decimal places.`;
+  }
+  if (!Number.isFinite(order.limitPrice) || order.limitPrice <= 0 || !hasAtMostDecimals(order.limitPrice, 4)) {
+    return "Enter a positive limit price with up to four decimal places.";
+  }
+  if (order.value > maxOrderValue) return `Orders are limited to ${maxOrderValue.toFixed(2)} in the account currency on this deployment.`;
+  return "";
+}
