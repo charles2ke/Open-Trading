@@ -408,6 +408,61 @@ test("reviews and confirms a real Trading 212 limit order", async ({ page }) => 
   expect(requests.at(-1)).toEqual({ path: "orders", body: { confirmationToken: "token-1" } });
 });
 
+for (const succeeds of [true, false]) {
+  test(`blocks concurrent order actions until placement ${succeeds ? "succeeds" : "fails"}`, async ({ page }) => {
+    await stubBanking(page);
+    await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });
+    const requests = await stubBrokerOrders(page);
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    let placements = 0;
+    await page.route((url) => url.pathname.endsWith("/api/broker/orders"), async (route) => {
+      placements += 1;
+      await pending;
+      await route.fulfill({
+        status: succeeds ? 201 : 409,
+        contentType: "application/json",
+        body: JSON.stringify(succeeds
+          ? { order: { side: "buy", quantity: 1, ticker: "AAPL_US_EQ", status: "NEW" } }
+          : { error: "Order refused." })
+      });
+    });
+    await page.goto("/banking.html");
+    await page.getByRole("button", { name: "Place real order" }).click();
+    await page.locator("#broker-ticker").fill("AAPL_US_EQ");
+    await page.locator("#broker-limit-price").fill("100");
+    await page.getByRole("button", { name: "Review order" }).click();
+    await page.getByRole("button", { name: "Confirm real order" }).click();
+    await expect.poll(() => placements).toBe(1);
+    await expect(page.locator("#broker-order-confirm")).toBeDisabled();
+    await expect(page.locator("#broker-order-edit")).toBeDisabled();
+    await expect(page.locator("#broker-order-form [value=cancel]")).toBeDisabled();
+    await expect(page.locator("#open-broker-order")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await page.locator("#broker-order-form").evaluate((form) => {
+      for (const value of ["confirm", "edit", "cancel", "review"]) {
+        form.dispatchEvent(new SubmitEvent("submit", {
+          bubbles: true, cancelable: true, submitter: form.querySelector(`[value="${value}"]`)
+        }));
+      }
+    });
+    await expect(page.locator("#broker-order-dialog")).toBeVisible();
+    await expect(page.locator("#broker-order-review")).toBeVisible();
+    expect(placements).toBe(1);
+    expect(requests.filter((request) => request.path === "preview")).toHaveLength(1);
+    release();
+    if (succeeds) {
+      await expect(page.locator("#broker-order-dialog")).not.toBeVisible();
+      await expect(page.locator("#toast")).toContainText("sent (NEW)");
+    } else {
+      await expect(page.locator("#broker-order-error")).toHaveText("Order refused.");
+      await expect(page.locator("#broker-ticker")).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Review order" })).toBeVisible();
+    }
+    await expect(page.locator("#open-broker-order")).toBeEnabled();
+  });
+}
+
 test("shows why a real order was refused", async ({ page }) => {
   await stubBanking(page);
   await stubBrokerage(page, { orders: { enabled: true, maxOrderValue: 500 } });

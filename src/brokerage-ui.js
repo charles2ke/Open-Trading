@@ -29,6 +29,15 @@ function initOrderDialog(orders, currency, showToast, reload) {
   const form = byId("broker-order-form");
   const error = byId("broker-order-error");
   let confirmationToken = "";
+  let placing = false;
+
+  function setPlacing(pending) {
+    placing = pending;
+    openButton.disabled = pending;
+    form.querySelector('[value="cancel"]').disabled = pending;
+    byId("broker-order-edit").disabled = pending;
+    byId("broker-order-confirm").disabled = pending;
+  }
 
   function setReviewing(reviewing) {
     byId("broker-order-fields").disabled = reviewing;
@@ -44,12 +53,21 @@ function initOrderDialog(orders, currency, showToast, reload) {
   byId("broker-order-limit").textContent = `Limit orders only, valid for the trading day, up to ${formatMoney(orders.maxOrderValue, currency)} per order. OpenTrading does not give investment advice. Orders are executed by Trading 212 under its terms.`;
 
   openButton.addEventListener("click", () => {
+    if (placing) return;
     setReviewing(false);
     error.textContent = "";
     dialog.showModal();
   });
 
+  dialog.addEventListener("cancel", (event) => {
+    if (placing) event.preventDefault();
+  });
+
   form.addEventListener("submit", async (event) => {
+    if (placing) {
+      event.preventDefault();
+      return;
+    }
     const action = event.submitter?.value;
     if (action === "cancel") {
       setReviewing(false);
@@ -60,6 +78,7 @@ function initOrderDialog(orders, currency, showToast, reload) {
     if (action === "edit") return setReviewing(false);
     try {
       if (action === "confirm") {
+        setPlacing(true);
         const { order } = await postJson("./api/broker/orders", { confirmationToken });
         setReviewing(false);
         dialog.close();
@@ -69,6 +88,7 @@ function initOrderDialog(orders, currency, showToast, reload) {
       }
       const values = Object.fromEntries(new FormData(form));
       const preview = await postJson("./api/broker/orders/preview", values);
+      if (placing) return;
       confirmationToken = preview.confirmationToken;
       const { order } = preview;
       const account = preview.environment === "demo" ? "demo" : "LIVE";
@@ -81,6 +101,8 @@ function initOrderDialog(orders, currency, showToast, reload) {
     } catch (requestError) {
       if (action === "confirm") setReviewing(false);
       error.textContent = requestError.message;
+    } finally {
+      if (action === "confirm") setPlacing(false);
     }
   });
 }
