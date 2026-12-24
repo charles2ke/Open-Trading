@@ -76,16 +76,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           if npm audit --audit-level=high >"$RUNNER_TEMP/audit.txt"; then
-            exit 0
+            audit_status=0
+          else
+            audit_status=$?
           fi
           cat "$RUNNER_TEMP/audit.txt"
           {
             echo "## Remaining npm audit findings"
             echo
-            echo "High or critical advisories remain that \`npm audit fix\` cannot resolve without breaking changes. Update the affected dependencies or add a compatible \`overrides\` entry in \`package.json\`."
+            echo "Review any remaining advisories and update affected dependencies or add a compatible \`overrides\` entry in \`package.json\` where appropriate."
             echo
             echo '```'
             cat "$RUNNER_TEMP/audit.txt"
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
-          exit 1
+          exit "$audit_status"
