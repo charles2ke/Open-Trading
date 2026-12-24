@@ -149,6 +149,8 @@ Vite builds the browser assets into `dist/`. `npm run dev` first builds those as
 
 `package.json` currently overrides `tar` to `^8.1.0` to address high-severity npm audit findings, although `electron-builder` and `node-gyp` declare `tar` 7 ranges. This override is incompatible with node-gyp's Node.js header-download API and can prevent native modules from being compiled from source. `npmRebuild: false` skips native rebuilds during packaging only; it does not make tar 8 safe for native builds performed elsewhere. Windows NSIS and macOS DMG packaging with the override remain unconfirmed. Removing the override would restore consumer-compatible tar 7 versions but leave the audit findings unresolved until upstream consumers support a compatible fix.
 
+The `Nightly security` workflow (`.github/workflows/nightly-security.yml`) runs `npm audit fix`, then lints, runs the unit tests, and builds the app. If the lockfile or `package.json` changed, it pushes the `security/npm-audit` branch and opens a remediation pull request. It then runs `npm audit --audit-level=high` as the final gate. High or critical advisories that need breaking changes fail the run and are listed in the run summary, but they no longer stop the safe fixes from being proposed.
+
 ## Quality boundaries
 
 Unit tests cover trading, banking, local storage, repositories, and authentication. Playwright covers the desktop, Android, and iOS dashboard flows. The pull-request workflow runs linting, unit tests, builds the application, runs Playwright, and uploads the captured screenshots as a PR artifact.
