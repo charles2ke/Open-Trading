@@ -29,24 +29,23 @@ jobs:
         # "Verify dependency audit" step below, so they must not fail here.
         run: npm audit fix --package-lock-only || true
       - run: npm ci
-      - name: Verify dependency audit
-        run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run test:unit
       - run: npm run build
+      # Open the remediation pull request before the audit gate so safe
+      # fixes are still proposed when other advisories need manual work.
       - name: Create remediation pull request
-        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet HEAD -- package-lock.json; then
+          if git diff --quiet HEAD -- package.json package-lock.json; then
             exit 0
           fi
           branch="security/npm-audit"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add package-lock.json
+          git add package.json package-lock.json
           git commit -m "fix: remediate npm audit findings"
           git push --force origin "$branch"
           if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
@@ -57,7 +56,7 @@ jobs:
             --base "${{ github.event.repository.default_branch }}" \
             --head "$branch" \
             --title "fix: remediate npm audit findings" \
-            --body "Automated nightly dependency remediation. The workflow ran \`npm audit\`, linting, unit tests, and a production build." 2>"$RUNNER_TEMP/pr-create.log"; then
+            --body "Automated nightly dependency remediation. The workflow applied \`npm audit fix\` and ran linting, unit tests, and a production build. Advisories that need breaking changes are listed in the nightly run summary." 2>"$RUNNER_TEMP/pr-create.log"; then
             exit 0
           fi
           cat "$RUNNER_TEMP/pr-create.log"
@@ -73,3 +72,22 @@ jobs:
             exit 0
           fi
           exit 1
+      - name: Verify dependency audit
+        if: ${{ !cancelled() }}
+        run: |
+          if npm audit --audit-level=high >"$RUNNER_TEMP/audit.txt"; then
+            audit_status=0
+          else
+            audit_status=$?
+          fi
+          cat "$RUNNER_TEMP/audit.txt"
+          {
+            echo "## Remaining npm audit findings"
+            echo
+            echo "Review any remaining advisories and update affected dependencies or add a compatible \`overrides\` entry in \`package.json\` where appropriate."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/audit.txt"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          exit "$audit_status"
