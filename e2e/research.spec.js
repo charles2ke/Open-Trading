@@ -78,7 +78,20 @@ test("saves a research report with its data snapshot", async ({ page }) => {
 
 test("resolves a security from the global search", async ({ page }) => {
   await page.goto("/research.html");
+  await expect(page.getByLabel("Search securities")).toBeHidden();
+  await page.getByRole("button", { name: "Open search" }).click();
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
   await page.getByLabel("Search securities").fill("toyota");
   await page.getByRole("button", { name: /7203/ }).click();
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Toyota Motor (7203)" })).toBeVisible();
+});
+
+test("selects the first global search match with Enter", async ({ page }) => {
+  await page.goto("/research.html");
+  await page.getByRole("button", { name: "Open search" }).click();
+  await page.getByLabel("Search securities").fill("toyota");
+  await page.getByLabel("Search securities").press("Enter");
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
   await expect(page.getByRole("heading", { name: "Toyota Motor (7203)" })).toBeVisible();
 });

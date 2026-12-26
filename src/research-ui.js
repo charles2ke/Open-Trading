@@ -405,6 +405,13 @@ export function initResearch() {
     if (!symbol) return;
     byId("security").value = symbol;
     byId("security").dispatchEvent(new Event("change"));
+    byId("search-dialog").close();
+  });
+  byId("global-search").addEventListener("keydown", (event) => {
+    const firstMatch = byId("search-results").querySelector("[data-symbol]");
+    if (event.key !== "Enter" || !firstMatch) return;
+    event.preventDefault();
+    firstMatch.click();
   });
   for (const tab of document.querySelectorAll(".research-tab")) {
     tab.addEventListener("click", () => showTab(tab.dataset.tab));
