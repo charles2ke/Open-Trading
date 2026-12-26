@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { stubBanking, stubBrokerage, stubBrokerOrders } from "./banking-fixtures.js";
 
+async function searchMarkets(page, query) {
+  await page.getByRole("button", { name: "Open search" }).click();
+  await page.getByLabel("Search markets").fill(query);
+  await page.getByLabel("Search markets").press("Enter");
+}
+
 const directory = new URL("./screenshots/", import.meta.url).pathname;
 const shot = (name) => `${directory}${name}.png`;
 
@@ -36,10 +42,13 @@ test.describe("documentation screenshots", () => {
     await page.screenshot({ path: shot(`order-validation-${suffix}`) });
     await page.getByRole("button", { name: "Close" }).click();
 
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByRole("button", { name: "Open search" }).click();
     await page.getByLabel("Search markets").fill("Tesla");
-    await page.screenshot({ path: shot(`market-search-${suffix}`), fullPage: true });
+    await page.screenshot({ path: shot(`market-search-${suffix}`) });
+    await page.getByLabel("Search markets").press("Enter");
 
-    await page.getByLabel("Search markets").fill("crypto");
+    await searchMarkets(page, "crypto");
     // Full-page captures render sticky elements at the scroll offset, so start from the top once the toast has faded.
     await expect(page.locator("#toast")).not.toHaveClass(/visible/);
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -51,7 +60,7 @@ test.describe("documentation screenshots", () => {
     await page.screenshot({ path: shot(`crypto-order-${suffix}`) });
     await page.getByRole("button", { name: "Close" }).click();
 
-    await page.getByLabel("Search markets").fill("");
+    await searchMarkets(page, "");
     await page.route("**/api/news?*", async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 5000));
       await route.fulfill({ status: 503, body: "" });

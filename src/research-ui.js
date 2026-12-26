@@ -399,12 +399,21 @@ export function initResearch() {
     byId("search-results").innerHTML = matches
       .map((match) => `<button type="button" class="chip" data-symbol="${match.symbol}">${escapeHtml(`${match.symbol} · ${match.name}`)}</button>`)
       .join("");
+    byId("search-status").textContent = matches.length
+      ? `${matches.length} ${matches.length === 1 ? "security matches" : "securities match"}`
+      : "No securities match";
   });
   byId("search-results").addEventListener("click", (event) => {
     const symbol = event.target.closest("[data-symbol]")?.dataset.symbol;
     if (!symbol) return;
     byId("security").value = symbol;
     byId("security").dispatchEvent(new Event("change"));
+    byId("search-dialog").close();
+  });
+  byId("global-search").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    byId("search-results").querySelector("[data-symbol]")?.click();
   });
   for (const tab of document.querySelectorAll(".research-tab")) {
     tab.addEventListener("click", () => showTab(tab.dataset.tab));

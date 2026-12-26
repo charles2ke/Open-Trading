@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { stubBanking, stubBrokerage, stubBrokerOrders } from "./banking-fixtures.js";
 
+async function searchMarkets(page, query) {
+  await page.getByRole("button", { name: "Open search" }).click();
+  await page.getByLabel("Search markets").fill(query);
+  await page.getByLabel("Search markets").press("Enter");
+}
+
 test("shows a responsive global market dashboard", async ({ page }, testInfo) => {
   await page.clock.setFixedTime(new Date("2026-01-05T09:00:00"));
   await page.goto("/");
@@ -33,7 +39,7 @@ test("rejects an unsafe oversell", async ({ page }) => {
 
 test("trades fractional crypto and persists the position", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Search markets").fill("crypto");
+  await searchMarkets(page, "crypto");
   await expect(page.getByRole("button", { name: /Bitcoin/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /DOGE/ })).toContainText("$0.3842");
   await expect(page.getByRole("button", { name: /AAPL/ })).toBeHidden();
@@ -68,33 +74,106 @@ test("trades fractional crypto and persists the position", async ({ page }) => {
   await expect(page.getByLabel("Shares")).toHaveAttribute("step", "1");
 });
 
+test("opens market search in a dialog from the header icon", async ({ page }) => {
+  await page.goto("/");
+  const openSearch = page.getByRole("button", { name: "Open search" });
+  const dialog = page.getByRole("dialog", { name: "Search" });
+  await expect(page.getByLabel("Search markets")).toBeHidden();
+  await openSearch.click();
+  await expect(dialog).toBeVisible();
+  await expect(page.getByLabel("Search markets")).toBeFocused();
+  await page.getByLabel("Search markets").fill("Tesla");
+  await page.getByRole("button", { name: "Show results" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(openSearch).toBeFocused();
+  await expect(openSearch).toHaveClass(/active/);
+  await expect(openSearch).toHaveAccessibleDescription("Market filter active");
+  await expect(openSearch).toHaveAttribute("data-filter-active", "");
+  expect(await openSearch.evaluate((button) => getComputedStyle(button, "::after").content)).toBe('"!"');
+  await expect(page.getByRole("button", { name: /TSLA/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /AAPL/ })).toBeHidden();
+
+  await openSearch.click();
+  await expect(page.getByLabel("Search markets")).toHaveValue("Tesla");
+  await page.getByLabel("Search markets").fill("   ");
+  await expect(openSearch).not.toHaveAttribute("data-filter-active");
+  await expect(openSearch).toHaveAccessibleDescription("");
+  await page.getByRole("button", { name: "Close search" }).click();
+  await expect(dialog).toBeHidden();
+  await openSearch.click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("keeps the search focused visibly and ignores composing Escape", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open search" }).click();
+  const input = page.getByLabel("Search markets");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(input).toBeFocused();
+  expect(await input.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe("none");
+  const prevented = await input.evaluate((element) => {
+    const event = new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
+  await input.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
+});
+
+test("keeps mobile navigation open while search handles Escape", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Toggle navigation" });
+  await menu.click();
+  await page.getByRole("button", { name: "Open search" }).click();
+  const input = page.getByLabel("Search markets");
+  await input.evaluate((element) => {
+    element.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true }));
+  });
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
+  await input.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: "Open search" }).click();
+  await page.getByRole("button", { name: "Close search" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+});
+
 test("filters market movers", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Search markets").fill("Tesla");
+  await searchMarkets(page, "Tesla");
   await expect(page.getByRole("button", { name: /TSLA/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /AAPL/ })).toBeHidden();
 });
 
 test("searches every listed market, index, and identifier", async ({ page }) => {
   await page.goto("/");
-  const search = page.getByLabel("Search markets");
   await expect(page.getByRole("button", { name: /HSBA/ })).toBeVisible();
 
-  await search.fill("XETRA");
+  await searchMarkets(page, "XETRA");
   await expect(page.getByRole("button", { name: /SAP/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /AAPL/ })).toBeHidden();
   await expect(page.getByText("No indices match your search.")).toBeVisible();
 
-  await search.fill("US0378331005");
+  await searchMarkets(page, "US0378331005");
   await expect(page.getByRole("button", { name: /AAPL/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /SAP/ })).toBeHidden();
 
-  await search.fill("apple nasdaq");
+  await searchMarkets(page, "apple nasdaq");
   await expect(page.getByRole("button", { name: /AAPL/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /MSFT/ })).toBeHidden();
   await expect(page.getByLabel("Asset")).toHaveValue("AAPL");
 
-  await search.fill("nikkei");
+  await searchMarkets(page, "nikkei");
   await expect(page.getByText("Nikkei 225")).toBeVisible();
   await expect(page.getByText("S&P 500")).toBeHidden();
   await expect(page.getByText("No markets match your search.")).toBeVisible();
@@ -102,13 +181,12 @@ test("searches every listed market, index, and identifier", async ({ page }) => 
 
 test("matches punctuation and comma separated searches", async ({ page }) => {
   await page.goto("/");
-  const search = page.getByLabel("Search markets");
 
-  await search.fill("aapl.");
+  await searchMarkets(page, "aapl.");
   await expect(page.getByRole("button", { name: /AAPL/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /MSFT/ })).toBeHidden();
 
-  await search.fill("tsla, msft");
+  await searchMarkets(page, "tsla, msft");
   await expect(page.getByRole("button", { name: /TSLA/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /MSFT/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /AAPL/ })).toBeHidden();
@@ -116,7 +194,7 @@ test("matches punctuation and comma separated searches", async ({ page }) => {
 
 test("keeps trading available when the search matches nothing", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Search markets").fill("zzzz");
+  await searchMarkets(page, "zzzz");
   await page.getByRole("button", { name: "Place order" }).click();
   await page.getByLabel("Asset").selectOption("HSBA");
   await page.getByRole("button", { name: "Review & place order" }).click();
@@ -217,9 +295,9 @@ test("closes the mobile navigation after choosing a section", async ({ page }) =
 
 test("explains when a market search has no matches", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Search markets").fill("zzzz");
+  await searchMarkets(page, "zzzz");
   await expect(page.getByText("No markets match your search.")).toBeVisible();
-  await page.getByLabel("Search markets").fill("Tesla");
+  await searchMarkets(page, "Tesla");
   await expect(page.getByText("No markets match your search.")).toBeHidden();
 });
 

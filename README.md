@@ -94,7 +94,9 @@ Every image below is captured automatically by `npx playwright test screenshots`
 
 ### Searching markets
 
-![Market movers filtered to Tesla by the search field](e2e/screenshots/market-search-desktop.png)
+Select the search icon in the header to open the search dialog. Typing filters the markets and indices; press Enter or **Show results** to close the dialog and view the filtered list. On the Research page the same icon opens a security search, and choosing a result (or pressing Enter for the first match) loads that company.
+
+![Search dialog filtering market movers to Tesla](e2e/screenshots/market-search-desktop.png)
 
 ### Trading crypto
 

@@ -78,7 +78,47 @@ test("saves a research report with its data snapshot", async ({ page }) => {
 
 test("resolves a security from the global search", async ({ page }) => {
   await page.goto("/research.html");
+  await expect(page.getByLabel("Search securities")).toBeHidden();
+  await page.getByRole("button", { name: "Open search" }).click();
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
   await page.getByLabel("Search securities").fill("toyota");
   await page.getByRole("button", { name: /7203/ }).click();
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
   await expect(page.getByRole("heading", { name: "Toyota Motor (7203)" })).toBeVisible();
+});
+
+test("selects the first global search match with Enter", async ({ page }) => {
+  await page.goto("/research.html");
+  await page.getByRole("button", { name: "Open search" }).click();
+  await page.getByLabel("Search securities").fill("toyota");
+  await page.getByLabel("Search securities").press("Enter");
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Toyota Motor (7203)" })).toBeVisible();
+});
+
+test("announces search results and keeps empty or composing searches open", async ({ page }) => {
+  await page.goto("/research.html");
+  await page.getByRole("button", { name: "Open search" }).click();
+  const input = page.getByLabel("Search securities");
+  const dialog = page.getByRole("dialog", { name: "Search" });
+  const status = page.locator("#search-status");
+  await input.fill("zzzz");
+  await expect(status).toHaveText("No securities match");
+  await input.press("Enter");
+  await expect(dialog).toBeVisible();
+  await expect(input).toHaveValue("zzzz");
+  await input.fill("toyota");
+  await expect(status).toHaveText("1 security matches");
+  const prevented = await input.evaluate((element) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Apple (AAPL)" })).toBeVisible();
+  await input.fill("");
+  const count = await page.locator("#search-results [data-symbol]").count();
+  expect(count).toBeGreaterThan(1);
+  await expect(status).toHaveText(`${count} securities match`);
 });
