@@ -87,16 +87,65 @@ test("opens market search in a dialog from the header icon", async ({ page }) =>
   await expect(dialog).toBeHidden();
   await expect(openSearch).toBeFocused();
   await expect(openSearch).toHaveClass(/active/);
+  await expect(openSearch).toHaveAccessibleDescription("Market filter active");
+  await expect(openSearch).toHaveAttribute("data-filter-active", "");
+  expect(await openSearch.evaluate((button) => getComputedStyle(button, "::after").content)).toBe('"!"');
   await expect(page.getByRole("button", { name: /TSLA/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /AAPL/ })).toBeHidden();
 
   await openSearch.click();
   await expect(page.getByLabel("Search markets")).toHaveValue("Tesla");
+  await page.getByLabel("Search markets").fill("   ");
+  await expect(openSearch).not.toHaveAttribute("data-filter-active");
+  await expect(openSearch).toHaveAccessibleDescription("");
   await page.getByRole("button", { name: "Close search" }).click();
   await expect(dialog).toBeHidden();
   await openSearch.click();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+});
+
+test("keeps the search focused visibly and ignores composing Escape", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open search" }).click();
+  const input = page.getByLabel("Search markets");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(input).toBeFocused();
+  expect(await input.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe("none");
+  const prevented = await input.evaluate((element) => {
+    const event = new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
+  await input.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
+});
+
+test("keeps mobile navigation open while search handles Escape", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Toggle navigation" });
+  await menu.click();
+  await page.getByRole("button", { name: "Open search" }).click();
+  const input = page.getByLabel("Search markets");
+  await input.evaluate((element) => {
+    element.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true }));
+  });
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
+  await input.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: "Open search" }).click();
+  await page.getByRole("button", { name: "Close search" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
 });
 
 test("filters market movers", async ({ page }) => {

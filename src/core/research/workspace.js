@@ -27,7 +27,7 @@ function normalize(value) {
 
 export function searchSecurities(query) {
   const term = normalize(query);
-  if (term === "") return securities.map(canonicalSecurity);
+  if (term === "") return securities.map((security) => canonicalSecurity(security.symbol));
   return securities
     .filter((security) => [security.symbol, security.name, security.exchange, security.sector, security.industry]
       .some((field) => normalize(field).includes(term)))

@@ -27,6 +27,7 @@ test("searches by company, ticker, exchange, sector and industry", () => {
   assert.deepEqual(searchSecurities("XETRA").map((security) => security.symbol), ["SAP"]);
   assert.deepEqual(searchSecurities("Diversified Banks").map((security) => security.symbol), ["JPM", "HSBA"]);
   assert.equal(searchSecurities("").length, 10);
+  assert.ok(searchSecurities("").every((security) => security && security.symbol));
   assert.equal(searchSecurities(null).length, 10);
   assert.equal(searchSecurities("does-not-exist").length, 0);
 });
