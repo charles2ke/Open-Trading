@@ -22,10 +22,16 @@ const root = process.env.SERVE_DIR || process.cwd();
 const port = Number(process.env.PORT || 4173);
 const types = { ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const mongoUri = process.env.MONGODB_URI;
+
+function log(level, event, details = {}) {
+  const record = JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...details });
+  (level === "error" ? console.error : console.log)(record);
+}
+
 const dataStorePromise = mongoUri
   ? connectDataStore(mongoUri, process.env.MONGODB_DATABASE).catch((error) => {
       if (error.message === "DATA_PRIVACY_KEY must be configured in production.") throw error;
-      console.error("MongoDB connection failed:", error.message);
+      log("error", "mongodb.connection_failed");
       return null;
     })
   : Promise.resolve(null);
@@ -66,8 +72,8 @@ async function auditActivity(auditRepository, event) {
   if (!auditRepository) return;
   try {
     await auditRepository.record(event);
-  } catch (error) {
-    console.error("Audit logging failed:", error?.message || error);
+  } catch {
+    log("error", "audit.write_failed");
   }
 }
 
@@ -473,12 +479,17 @@ async function handleBankingApi(request, response, pathname, requestUrl) {
   return sendJson(response, 405, { error: "Method not allowed." });
 }
 
-createServer(async (request, response) => {
+const server = createServer(async (request, response) => {
   let parsedUrl;
   let pathname;
   try {
     parsedUrl = new URL(request.url, process.env.APP_BASE_URL || `http://127.0.0.1:${port}`);
     pathname = decodeURIComponent(parsedUrl.pathname);
+    if (pathname === "/healthz" && request.method === "GET") {
+      const dataStore = await dataStorePromise.catch(() => null);
+      const ready = !mongoUri || Boolean(dataStore);
+      return sendJson(response, ready ? 200 : 503, { status: ready ? "ok" : "unavailable" });
+    }
     if ((pathname.startsWith("/api/") || pathname.startsWith("/auth/")) && isStateChanging(request.method) && !isSameOrigin(request.headers, allowedOriginHosts)) {
       return sendJson(response, 403, { error: "Cross-origin requests are not allowed." });
     }
@@ -543,4 +554,26 @@ createServer(async (request, response) => {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     response.end("Not found");
   }
-}).listen(port, "127.0.0.1", () => console.log(`OpenTrading running at http://127.0.0.1:${port}`));
+});
+
+server.listen(port, "127.0.0.1", () => log("info", "server.started", { port }));
+
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  log("info", "server.shutdown_started", { signal });
+  server.close(async () => {
+    try {
+      const dataStore = await dataStorePromise.catch(() => null);
+      await dataStore?.close();
+      log("info", "server.shutdown_complete", { signal });
+    } catch {
+      log("error", "server.shutdown_failed", { signal });
+      process.exitCode = 1;
+    }
+  });
+}
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

@@ -195,12 +195,16 @@ test("connects one MongoDB client for all repositories", async () => {
   const previousNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = "test";
   const collections = new Map();
+  let closed = false;
   class FakeClient {
     constructor(uri, options) {
       assert.equal(uri, "mongodb://example");
       assert.equal(options.maxPoolSize, 10);
     }
     async connect() {}
+    async close() {
+      closed = true;
+    }
     db(name) {
       assert.equal(name, "database");
       return {
@@ -218,6 +222,8 @@ test("connects one MongoDB client for all repositories", async () => {
     assert.ok(stores.audit instanceof AuditRepository);
     assert.ok(stores.bank instanceof BankConnectionRepository);
     assert.deepEqual([...collections.keys()], ["portfolios", "authStates", "sessions", "auditEvents", "bankConnections"]);
+    await stores.close();
+    assert.equal(closed, true);
   } finally {
     process.env.NODE_ENV = previousNodeEnv;
   }
