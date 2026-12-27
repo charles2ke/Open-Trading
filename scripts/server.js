@@ -487,7 +487,14 @@ const server = createServer(async (request, response) => {
     pathname = decodeURIComponent(parsedUrl.pathname);
     if (pathname === "/healthz" && request.method === "GET") {
       const dataStore = await dataStorePromise.catch(() => null);
-      const ready = !mongoUri || Boolean(dataStore);
+      let ready = !mongoUri || Boolean(dataStore);
+      if (ready && mongoUri) {
+        try {
+          await dataStore.check();
+        } catch {
+          ready = false;
+        }
+      }
       return sendJson(response, ready ? 200 : 503, { status: ready ? "ok" : "unavailable" });
     }
     if ((pathname.startsWith("/api/") || pathname.startsWith("/auth/")) && isStateChanging(request.method) && !isSameOrigin(request.headers, allowedOriginHosts)) {

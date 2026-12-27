@@ -230,5 +230,12 @@ export async function connectDataStore(uri, databaseName = "opentrading", Client
   const audit = new AuditRepository(database.collection("auditEvents"), Number(process.env.AUDIT_RETENTION_DAYS || 365), privacyKey);
   const bank = new BankConnectionRepository(database.collection("bankConnections"), privacyKey);
   await Promise.all([portfolio.initialize(), auth.initialize(), audit.initialize(), bank.initialize()]);
-  return { portfolio, auth, audit, bank, close: () => client.close() };
+  return {
+    portfolio,
+    auth,
+    audit,
+    bank,
+    check: () => database.command({ ping: 1, maxTimeMS: 5_000 }),
+    close: () => client.close()
+  };
 }

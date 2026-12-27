@@ -211,6 +211,10 @@ test("connects one MongoDB client for all repositories", async () => {
         collection: (collectionName) => {
           if (!collections.has(collectionName)) collections.set(collectionName, collection());
           return collections.get(collectionName);
+        },
+        command: async (command) => {
+          assert.deepEqual(command, { ping: 1, maxTimeMS: 5_000 });
+          return { ok: 1 };
         }
       };
     }
@@ -222,6 +226,7 @@ test("connects one MongoDB client for all repositories", async () => {
     assert.ok(stores.audit instanceof AuditRepository);
     assert.ok(stores.bank instanceof BankConnectionRepository);
     assert.deepEqual([...collections.keys()], ["portfolios", "authStates", "sessions", "auditEvents", "bankConnections"]);
+    assert.deepEqual(await stores.check(), { ok: 1 });
     await stores.close();
     assert.equal(closed, true);
   } finally {
