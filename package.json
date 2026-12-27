@@ -23,6 +23,9 @@
   "keywords": [],
   "author": "",
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.24.0"
+  },
   "devDependencies": {
     "@playwright/test": "1.66.1",
     "@vitejs/plugin-react": "6.4.0",
@@ -38,6 +41,18 @@
   },
   "overrides": {
     "minimatch": "11.0.28",
+    "@electron/asar@3.4.1": {
+      "minimatch": "3.1.5"
+    },
+    "dir-compare@4.2.0": {
+      "minimatch": "3.1.5"
+    },
+    "glob@7": {
+      "minimatch": "3.1.5"
+    },
+    "filelist@1.0.6": {
+      "minimatch": "5.1.9"
+    },
     "semver": "7.8.6",
     "tar": "8.2.2"
   }

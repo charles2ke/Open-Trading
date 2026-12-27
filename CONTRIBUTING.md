@@ -2,7 +2,7 @@
 
 ## Development setup
 
-Use Node.js 22 or newer and install the exact locked dependency tree:
+Use Node.js 22.24.0 or newer and install the exact locked dependency tree:
 
 ```bash
 npm ci
@@ -18,7 +18,7 @@ npm audit --audit-level=high
 npm run lint
 npm run test:unit
 npm run build
-npx playwright install chromium
+npx playwright install chromium webkit
 npm run test:e2e
 ```
 

@@ -58,7 +58,7 @@ The Progressive Web App uses one reviewed codebase across all platforms, works o
 
 ## Quick start
 
-Requires Node.js 22 or newer.
+Requires Node.js 22.24.0 or newer.
 
 ```bash
 npm ci
