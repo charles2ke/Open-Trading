@@ -47,8 +47,8 @@ export function marketInstruments() {
   return liveInstruments;
 }
 
-export function applyQuotes(quotes) {
-  liveInstruments = Object.freeze(mergeQuotes(instruments, quotes).map((instrument) => Object.freeze(instrument)));
+export function applyQuotes(quotes, source) {
+  liveInstruments = Object.freeze(mergeQuotes(instruments, quotes, source).map((instrument) => Object.freeze(instrument)));
   return liveInstruments;
 }
 
@@ -113,7 +113,12 @@ function isQuantity(quantity, decimals) {
     roundQuantity(quantity, decimals) === quantity;
 }
 
-export function validateOrder(portfolio, order) {
+function cashChange(order, quantity, price, fee) {
+  return order.side === "buy" ? -(price * quantity + fee) : price * quantity - fee;
+}
+
+// `terms` lets paper order types fill at a simulated price and fee; without it an order fills at the quoted price for free.
+export function validateOrder(portfolio, order, terms = {}) {
   const instrument = getInstrument(order.symbol);
   if (!instrument) return "Select a supported asset.";
   const rules = ASSET_CLASSES[instrument.assetClass];
@@ -129,16 +134,19 @@ export function validateOrder(portfolio, order) {
   if (roundQuantity(nextQuantity - currentQuantity, rules.decimals) !== direction * quantity) {
     return "This order cannot preserve the position's quantity precision.";
   }
-  if (order.side === "buy" && instrument.price * quantity > portfolio.cash) return "This order exceeds your available cash.";
+  if (portfolio.cash + cashChange(order, quantity, terms.price ?? instrument.price, terms.fee ?? 0) < 0) {
+    return order.side === "buy" ? "This order exceeds your available cash." : "Your cash cannot cover the fee for this order.";
+  }
   return "";
 }
 
-export function executeOrder(portfolio, order) {
-  const error = validateOrder(portfolio, order);
+export function executeOrder(portfolio, order, terms = {}) {
+  const error = validateOrder(portfolio, order, terms);
   if (error) return { portfolio, error };
 
   const quantity = Number(order.quantity);
   const instrument = getInstrument(order.symbol);
+  const price = terms.price ?? instrument.price;
   const existing = portfolio.positions[order.symbol] ?? { quantity: 0, averagePrice: 0 };
   const direction = order.side === "buy" ? 1 : -1;
   const nextQuantity = roundQuantity(existing.quantity + direction * quantity, ASSET_CLASSES[instrument.assetClass].decimals);
@@ -150,14 +158,14 @@ export function executeOrder(portfolio, order) {
     nextPositions[order.symbol] = {
       quantity: nextQuantity,
       averagePrice: order.side === "buy"
-        ? ((existing.averagePrice * existing.quantity) + (instrument.price * quantity)) / nextQuantity
+        ? ((existing.averagePrice * existing.quantity) + (price * quantity)) / nextQuantity
         : existing.averagePrice
     };
   }
 
   return {
     portfolio: {
-      cash: portfolio.cash - direction * instrument.price * quantity,
+      cash: portfolio.cash + cashChange(order, quantity, price, terms.fee ?? 0),
       positions: nextPositions
     },
     error: ""

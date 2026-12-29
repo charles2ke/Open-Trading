@@ -13,6 +13,7 @@ export default defineConfig({
         main: resolve(import.meta.dirname, "index.html"),
         learn: resolve(import.meta.dirname, "learn.html"),
         research: resolve(import.meta.dirname, "research.html"),
+        strategy: resolve(import.meta.dirname, "strategy.html"),
         setup: resolve(import.meta.dirname, "setup.html"),
         banking: resolve(import.meta.dirname, "banking.html"),
         audit: resolve(import.meta.dirname, "audit.html")

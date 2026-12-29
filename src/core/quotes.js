@@ -46,7 +46,7 @@ export function quotesBySymbol(quotes) {
   return index;
 }
 
-export function mergeQuotes(instruments, quotes) {
+export function mergeQuotes(instruments, quotes, source = "live") {
   const index = quotesBySymbol(quotes);
   return instruments.map((instrument) => {
     const quote = index.get(normalizeSymbol(instrument.symbol));
@@ -56,7 +56,7 @@ export function mergeQuotes(instruments, quotes) {
       price: quote.price,
       previousClose: quote.previousClose,
       asOf: quote.asOf,
-      source: "live"
+      source
     };
   });
 }

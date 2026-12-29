@@ -1,0 +1,158 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+
+const quote = (symbol, price, previousClose = price) => ({ symbol, price, previousClose, asOf: "2026-01-05T09:00:00.000Z" });
+
+async function openStrategy(page, tab) {
+  await page.goto("/strategy.html");
+  if (tab) await page.getByRole("tab", { name: tab }).click();
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-01-05T09:00:00Z"));
+});
+
+test("practises a bracket order across simulated days and records it in the journal", async ({ page }, testInfo) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (/Content Security Policy/.test(message.text())) errors.push(message.text()); });
+  await openStrategy(page);
+  await expect(page.locator("#market-source")).toContainText("Illustrative prices · simulated day 0");
+  const form = page.locator("#order-form");
+  await form.getByLabel("Quantity").fill("10");
+  await form.getByLabel("Attach stop-loss ($)").fill("231");
+  await form.getByLabel("Attach take-profit ($)").fill("233");
+  await form.getByRole("button", { name: "Place paper order" }).click();
+  await expect(page.locator("#strategy-orders")).toHaveText("2");
+  await page.getByRole("button", { name: "Advance 30 days" }).click();
+  await expect(page.locator("#toast")).toContainText(/Paper (stop-loss|take-profit) sell filled: 10 AAPL/);
+  await expect(page.locator("#strategy-orders")).toHaveText("0");
+  await expect(page.locator("#order-list")).toContainText("Cancelled: Position closed");
+
+  await page.getByRole("tab", { name: "Review" }).click();
+  await expect(page.locator("#journal")).toContainText("Bought 10 at $232.14 · market · fee $0.00");
+  await page.getByLabel("Note for AAPL on 2026-01-05").fill("<b>plan</b>");
+  await page.getByLabel("Note for AAPL on 2026-01-05").press("Tab");
+  await expect(page.locator("#toast")).toHaveText("Note saved");
+  await page.screenshot({ path: testInfo.outputPath("dashboard.png"), fullPage: true });
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download realized gains" }).click()]);
+  expect(await readFile(await download.path(), "utf8")).toMatch(/^symbol,quantity,acquiredAt,[\s\S]*AAPL,10,2026-01-05/);
+  await page.reload();
+  await page.getByRole("tab", { name: "Review" }).click();
+  await expect(page.getByLabel("Note for AAPL on 2026-01-05")).toHaveValue("<b>plan</b>");
+  expect(errors).toEqual([]);
+});
+
+test("explains an order that cannot work and lets an open order be cancelled", async ({ page }) => {
+  await openStrategy(page);
+  const form = page.locator("#order-form");
+  await form.getByLabel("Order type").selectOption("stop-loss");
+  await expect(form.getByLabel("Side")).toBeHidden();
+  await form.getByLabel("Order price ($)").fill("500");
+  await form.getByRole("button", { name: "Place paper order" }).click();
+  await expect(page.locator("#order-error")).toHaveText("A stop-loss must be below the current price.");
+  await form.getByLabel("Order type").selectOption("limit");
+  await form.getByLabel("Order price ($)").fill("100");
+  await form.getByLabel("Expires on (optional)").fill("2026-02-01");
+  await form.getByRole("button", { name: "Place paper order" }).click();
+  await expect(page.locator("#order-list")).toContainText("Open until 2026-02-01");
+  await page.getByRole("button", { name: "Cancel Limit order for AAPL" }).click();
+  await expect(page.locator("#order-list")).toContainText("Cancelled by you");
+});
+
+test("runs, pauses, and skips a recurring investment", async ({ page }) => {
+  await openStrategy(page, "Recurring");
+  await page.getByRole("button", { name: "Create recurring investment" }).click();
+  await expect(page.locator("#toast")).toContainText("Paper recurring buy filled: 2 AAPL");
+  await expect(page.locator("#plan-list")).toContainText("2026-02-05");
+  await page.getByRole("button", { name: "Skip next AAPL plan" }).click();
+  await expect(page.locator("#plan-list")).toContainText("2026-03-05");
+  await page.getByRole("button", { name: "Pause AAPL plan" }).click();
+  await expect(page.locator("#plan-list")).toContainText("Paused");
+});
+
+test("live alerts are labelled, and an illustrative price never triggers them", async ({ page }) => {
+  let quotes = [quote("AAPL", 200)];
+  await page.route("**/api/quotes", (route) => route.fulfill({ json: { quotes } }));
+  await openStrategy(page, "Alerts");
+  await expect(page.locator("#market-source")).toContainText("Live quotes");
+  await expect(page.locator("#simulation-controls")).toBeHidden();
+  await page.getByLabel("Level").fill("210");
+  await page.getByRole("button", { name: "Create alert" }).click();
+  await expect(page.locator("#alert-list")).toContainText("Active");
+
+  quotes = [];
+  await page.goto("/");
+  await expect(page.locator("#market-status")).toContainText("Illustrative");
+  await openStrategy(page, "Alerts");
+  await expect(page.locator("#alert-list")).toContainText("Active · waiting for live quotes");
+
+  quotes = [quote("AAPL", 215)];
+  await page.goto("/");
+  await expect(page.locator("#toast")).toHaveText("Price alert: AAPL price above $210 (live quotes, no order placed)");
+  await openStrategy(page, "Alerts");
+  await expect(page.locator("#alert-history")).toContainText("Live quotes");
+});
+
+test("a second portfolio has its own cash and costs, and trades from the dashboard", async ({ page }) => {
+  const saved = [];
+  await page.route("**/api/portfolio", (route) => {
+    if (route.request().method() === "PUT") saved.push(route.request().postDataJSON());
+    return route.fulfill({ status: 503, body: "" });
+  });
+  await openStrategy(page, "Portfolios");
+  const form = page.locator("#account-form");
+  await form.getByLabel("Name").fill("Small budget");
+  await form.getByLabel("Starting cash ($)").fill("1000");
+  await form.getByLabel("Commission per order ($)").fill("5");
+  await form.getByRole("button", { name: "Create portfolio" }).click();
+  await expect(page.locator("#strategy-cash")).toHaveText("$1,000.00");
+
+  await page.goto("/");
+  await expect(page.locator("#active-account")).toHaveText("Small budget");
+  await page.getByRole("button", { name: "Place order" }).click();
+  await page.locator("#quantity").fill("2");
+  await expect(page.locator("#order-total")).toHaveText("$469.28");
+  await page.getByRole("button", { name: "Review & place order" }).click();
+  await expect(page.locator("#cash-value")).toHaveText("$530.72");
+  expect(saved).toEqual([]);
+
+  await openStrategy(page, "Portfolios");
+  await page.getByRole("button", { name: "Reset portfolio" }).click();
+  await page.getByRole("button", { name: "Keep it" }).click();
+  await expect(page.locator("#strategy-cash")).toHaveText("$530.72");
+  await page.getByRole("button", { name: "Reset portfolio" }).click();
+  await page.locator("#confirm-accept").click();
+  await expect(page.locator("#strategy-cash")).toHaveText("$1,000.00");
+  await page.getByRole("button", { name: "Delete portfolio" }).click();
+  await page.locator("#confirm-accept").click();
+  await expect(page.locator("#strategy-cash")).toHaveText("$100,000.00");
+});
+
+test("a fill in Main is saved to the server", async ({ page }) => {
+  const saved = [];
+  await page.route("**/api/portfolio", (route) => {
+    if (route.request().method() === "PUT") saved.push(route.request().postDataJSON());
+    return route.fulfill({ status: 503, body: "" });
+  });
+  await openStrategy(page);
+  await page.getByRole("button", { name: "Place paper order" }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0].positions.AAPL.quantity).toBe(1);
+});
+
+test("backtests disclose their data, period, costs, and limits", async ({ page }) => {
+  await openStrategy(page, "Backtest");
+  await page.getByRole("button", { name: "Run backtest" }).click();
+  const result = page.locator("#backtest-result");
+  await expect(result).toContainText("Net profit");
+  await expect(result).toContainText("simulated-market-data");
+  await expect(result).toContainText("504 trading days");
+  await expect(result).toContainText("0.05% slippage");
+  await expect(result).toContainText("Survivorship");
+  await page.getByLabel("Rule").selectOption("rsi");
+  await expect(page.getByLabel("Fast average (days)")).toBeHidden();
+  await page.getByLabel("Buy at or below").fill("80");
+  await page.getByRole("button", { name: "Run backtest" }).click();
+  await expect(page.locator("#backtest-error")).toContainText("RSI needs");
+});

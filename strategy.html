@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#07111f">
+    <meta name="description" content="Practise paper order types, recurring investments, price alerts, trade review, and backtesting.">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./src/styles.css">
+    <title>Strategy — OpenTrading</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+        <a class="brand" href="./index.html" aria-label="OpenTrading home">
+          <span class="brand-mark">O</span><span>OpenTrading</span>
+        </a>
+        <nav>
+          <a class="nav-link" href="./index.html#overview"><span>⌂</span>Overview</a>
+          <a class="nav-link" href="./index.html#markets"><span>↗</span>Markets</a>
+          <a class="nav-link" href="./index.html#portfolio"><span>◫</span>Portfolio</a>
+          <a class="nav-link" href="./index.html#trade"><span>⇄</span>Trade</a>
+          <a class="nav-link" href="./research.html"><span>🔬</span>Research</a>
+          <a class="nav-link active" href="./strategy.html"><span>🎯</span>Strategy</a>
+          <a class="nav-link" href="./banking.html"><span>🏦</span>Banking</a>
+          <a class="nav-link" href="./index.html#news"><span>📰</span>News</a>
+          <a class="nav-link" href="./learn.html"><span>🎓</span>Learn</a>
+          <a class="nav-link" href="./setup.html"><span>⚙</span>Setup</a>
+          <a class="nav-link" href="./audit.html"><span>🛡</span>Audit</a>
+        </nav>
+        <div class="secure-card">
+          <span class="secure-icon">◆</span>
+          <div><strong>Paper trading</strong><small>No real money is used</small></div>
+        </div>
+      </aside>
+
+      <main id="main">
+        <header class="topbar">
+          <button class="menu-button" type="button" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false">☰</button>
+          <a class="text-button" href="./index.html">← Back to dashboard</a>
+        </header>
+
+        <div class="content">
+          <section class="panel strategy-banner" aria-label="Active paper portfolio">
+            <div class="section-head">
+              <div><p class="eyebrow">PAPER STRATEGY LAB</p><h1>Strategy</h1></div>
+              <label>Active portfolio<select id="account-select"></select></label>
+            </div>
+            <p class="audit-intro">Practice only: nothing here sends an order to a broker or moves real money, and nothing here is investment advice.</p>
+            <p id="market-source" class="market-source" role="status"></p>
+            <div id="simulation-controls" class="chip-row">
+              <button class="chip" type="button" data-advance="1">Advance 1 day</button>
+              <button class="chip" type="button" data-advance="7">Advance 1 week</button>
+              <button class="chip" type="button" data-advance="30">Advance 30 days</button>
+            </div>
+          </section>
+
+          <section class="metrics" aria-label="Active portfolio summary">
+            <article class="metric-card">
+              <div class="metric-head"><span>Portfolio value</span><span class="metric-icon blue">◈</span></div>
+              <strong id="strategy-value">—</strong><small id="strategy-return">—</small>
+            </article>
+            <article class="metric-card">
+              <div class="metric-head"><span>Available cash</span><span class="metric-icon green">$</span></div>
+              <strong id="strategy-cash">—</strong><small id="strategy-costs">—</small>
+            </article>
+            <article class="metric-card">
+              <div class="metric-head"><span>Open orders</span><span class="metric-icon purple">▦</span></div>
+              <strong id="strategy-orders">0</strong><small id="strategy-plans">—</small>
+            </article>
+          </section>
+
+          <div class="research-tabs" role="tablist" aria-label="Strategy tools">
+            <button class="research-tab active" type="button" role="tab" id="tab-orders" aria-controls="panel-orders" aria-selected="true" data-tab="orders">Orders</button>
+            <button class="research-tab" type="button" role="tab" id="tab-recurring" aria-controls="panel-recurring" aria-selected="false" data-tab="recurring">Recurring</button>
+            <button class="research-tab" type="button" role="tab" id="tab-alerts" aria-controls="panel-alerts" aria-selected="false" data-tab="alerts">Alerts</button>
+            <button class="research-tab" type="button" role="tab" id="tab-review" aria-controls="panel-review" aria-selected="false" data-tab="review">Review</button>
+            <button class="research-tab" type="button" role="tab" id="tab-backtest" aria-controls="panel-backtest" aria-selected="false" data-tab="backtest">Backtest</button>
+            <button class="research-tab" type="button" role="tab" id="tab-portfolios" aria-controls="panel-portfolios" aria-selected="false" data-tab="portfolios">Portfolios</button>
+          </div>
+
+          <section class="panel research-panel" role="tabpanel" id="panel-orders" aria-labelledby="tab-orders" data-panel="orders">
+            <div class="section-head"><div><p class="eyebrow">PAPER ORDERS</p><h2>Place a paper order</h2></div></div>
+            <form id="order-form" class="inline-form">
+              <label>Asset<select name="symbol" data-symbols></select></label>
+              <label>Order type<select name="type">
+                <option value="market">Market</option>
+                <option value="limit">Limit</option>
+                <option value="stop-loss">Stop-loss</option>
+                <option value="take-profit">Take-profit</option>
+                <option value="trailing-stop">Trailing stop</option>
+              </select></label>
+              <label data-types="market limit">Side<select name="side"><option value="buy">Buy</option><option value="sell">Sell</option></select></label>
+              <label>Quantity<input name="quantity" type="number" min="0" step="any" value="1" required></label>
+              <label data-types="limit stop-loss take-profit">Order price ($)<input name="triggerPrice" type="number" min="0" step="any"></label>
+              <label data-types="trailing-stop">Trail by (%)<input name="trailPercent" type="number" min="0" max="50" step="any" value="5"></label>
+              <label data-types="limit stop-loss take-profit trailing-stop">Expires on (optional)<input name="expiresOn" type="date"></label>
+              <label data-types="market limit" data-buy-only>Attach stop-loss ($)<input name="stopLoss" type="number" min="0" step="any"></label>
+              <label data-types="market limit" data-buy-only>Attach take-profit ($)<input name="takeProfit" type="number" min="0" step="any"></label>
+              <button class="primary-button" type="submit">Place paper order</button>
+            </form>
+            <p id="order-hint" class="updated"></p>
+            <p id="order-error" class="form-error" role="alert"></p>
+            <p class="audit-intro">Orders stay open until they fill, expire, or are cancelled. They are checked when prices refresh, and only while OpenTrading is open. A stop can fill below its price if the market gaps down.</p>
+            <div id="order-list" class="table-wrap"></div>
+          </section>
+
+          <section class="panel research-panel" role="tabpanel" id="panel-recurring" aria-labelledby="tab-recurring" data-panel="recurring" hidden>
+            <div class="section-head"><div><p class="eyebrow">RECURRING INVESTMENTS</p><h2>Invest on a schedule</h2></div></div>
+            <form id="plan-form" class="inline-form">
+              <label>Asset<select name="symbol" data-symbols></select></label>
+              <label>Amount ($)<input name="amount" type="number" min="1" max="1000000" step="0.01" value="500" required></label>
+              <label>Repeat<select name="frequency"><option value="monthly">Monthly</option><option value="biweekly">Every two weeks</option><option value="weekly">Weekly</option></select></label>
+              <label>Start on (optional)<input name="startOn" type="date"></label>
+              <button class="primary-button" type="submit">Create recurring investment</button>
+            </form>
+            <p id="plan-error" class="form-error" role="alert"></p>
+            <p class="audit-intro">Each date buys as much as the amount covers, including costs. Stocks trade in whole shares. If OpenTrading was closed on several dates, only the latest is bought, at the current price.</p>
+            <div id="plan-list" class="table-wrap"></div>
+          </section>
+
+          <section class="panel research-panel" role="tabpanel" id="panel-alerts" aria-labelledby="tab-alerts" data-panel="alerts" hidden>
+            <div class="section-head"><div><p class="eyebrow">PRICE ALERTS</p><h2>Watch a price</h2></div><button id="enable-notifications" class="secondary-button" type="button">Enable device notifications</button></div>
+            <form id="alert-form" class="inline-form">
+              <label>Asset<select name="symbol" data-symbols></select></label>
+              <label>Watch<select name="metric"><option value="price">Price ($)</option><option value="percent">Day change (%)</option></select></label>
+              <label>When it is<select name="direction"><option value="above">At or above</option><option value="below">At or below</option></select></label>
+              <label>Level<input name="threshold" type="number" step="any" required></label>
+              <label>Notify<select name="repeat"><option value="once">Once</option><option value="every">Every crossing</option></select></label>
+              <button class="primary-button" type="submit">Create alert</button>
+            </form>
+            <p id="alert-error" class="form-error" role="alert"></p>
+            <p class="audit-intro">Alerts never place an order. They are checked only while OpenTrading is open; email and background push are not available.</p>
+            <div id="alert-list" class="table-wrap"></div>
+            <div id="alert-history" class="table-wrap"></div>
+          </section>
+
+          <section class="panel research-panel" role="tabpanel" id="panel-review" aria-labelledby="tab-review" data-panel="review" hidden>
+            <div class="section-head"><div><p class="eyebrow">TRADE REVIEW</p><h2>Journal and performance</h2></div></div>
+            <div id="performance" class="table-wrap"></div>
+            <p id="performance-note" class="audit-intro"></p>
+            <div class="chip-row">
+              <button class="chip" type="button" data-export="realized">Download realized gains</button>
+              <button class="chip" type="button" data-export="open">Download open tax lots</button>
+              <button class="chip" type="button" data-export="journal">Download journal</button>
+            </div>
+            <p class="audit-intro">Lots are matched first in, first out. These are simulated results, not tax records; tax rules differ by country.</p>
+            <div id="lots" class="table-wrap"></div>
+            <div id="journal" class="table-wrap"></div>
+          </section>
+
+          <section class="panel research-panel" role="tabpanel" id="panel-backtest" aria-labelledby="tab-backtest" data-panel="backtest" hidden>
+            <div class="section-head"><div><p class="eyebrow">BACKTEST</p><h2>Test a rule on past prices</h2></div></div>
+            <form id="backtest-form" class="inline-form">
+              <label>Stock<select name="symbol" data-securities></select></label>
+              <label>Rule<select name="rule"><option value="sma">Moving-average crossover</option><option value="rsi">RSI reversal</option></select></label>
+              <label>Period<select name="bars"><option value="504">About 2 years</option><option value="252">About 1 year</option><option value="1260">About 5 years</option></select></label>
+              <label data-rule="sma">Fast average (days)<input name="fast" type="number" min="2" max="200" value="20" required></label>
+              <label data-rule="sma">Slow average (days)<input name="slow" type="number" min="3" max="250" value="50" required></label>
+              <label data-rule="rsi">RSI period (days)<input name="period" type="number" min="2" max="100" value="14" required></label>
+              <label data-rule="rsi">Buy at or below<input name="buyBelow" type="number" min="1" max="99" value="30" required></label>
+              <label data-rule="rsi">Sell at or above<input name="sellAbove" type="number" min="1" max="99" value="70" required></label>
+              <label>Starting cash ($)<input name="startingCash" type="number" min="100" max="100000000" value="100000" required></label>
+              <label>Commission per order ($)<input name="commission" type="number" min="0" max="1000" step="0.01" value="0" required></label>
+              <label>Fee (%)<input name="feePercent" type="number" min="0" max="10" step="0.001" value="0" required></label>
+              <label>Slippage (%)<input name="slippagePercent" type="number" min="0" max="10" step="0.001" value="0.05" required></label>
+              <button class="primary-button" type="submit">Run backtest</button>
+            </form>
+            <p id="backtest-error" class="form-error" role="alert"></p>
+            <div id="backtest-result"></div>
+          </section>
+
+          <section class="panel research-panel" role="tabpanel" id="panel-portfolios" aria-labelledby="tab-portfolios" data-panel="portfolios" hidden>
+            <div class="section-head"><div><p class="eyebrow">PAPER PORTFOLIOS</p><h2>Compare strategies</h2></div></div>
+            <div id="account-list" class="table-wrap"></div>
+            <h3>New portfolio</h3>
+            <form id="account-form" class="inline-form">
+              <label>Name<input name="name" maxlength="40" required></label>
+              <label>Starting cash ($)<input name="startingCash" type="number" min="100" max="100000000" step="0.01" value="10000" required></label>
+              <label>Commission per order ($)<input name="commission" type="number" min="0" max="1000" step="0.01" value="0" required></label>
+              <label>Fee (%)<input name="feePercent" type="number" min="0" max="10" step="0.001" value="0" required></label>
+              <label>Slippage (%)<input name="slippagePercent" type="number" min="0" max="10" step="0.001" value="0" required></label>
+              <button class="primary-button" type="submit">Create portfolio</button>
+            </form>
+            <p id="account-error" class="form-error" role="alert"></p>
+            <h3>Active portfolio settings</h3>
+            <form id="settings-form" class="inline-form">
+              <label>Starting cash after reset ($)<input name="startingCash" type="number" min="100" max="100000000" step="0.01" value="100000" required></label>
+              <label>Commission per order ($)<input name="commission" type="number" min="0" max="1000" step="0.01" value="0" required></label>
+              <label>Fee (%)<input name="feePercent" type="number" min="0" max="10" step="0.001" value="0" required></label>
+              <label>Slippage (%)<input name="slippagePercent" type="number" min="0" max="10" step="0.001" value="0" required></label>
+              <button class="primary-button" type="submit" value="costs">Save costs</button>
+              <button class="secondary-button" type="submit" value="reset">Reset portfolio</button>
+              <button class="secondary-button" type="button" id="delete-account">Delete portfolio</button>
+            </form>
+            <p id="settings-error" class="form-error" role="alert"></p>
+            <p class="audit-intro">Portfolios are stored in this browser. Only the holdings and cash of Main are saved to the server when it is configured, and bank transfers apply to Main.</p>
+          </section>
+        </div>
+      </main>
+    </div>
+    <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+      <form method="dialog">
+        <div class="dialog-head"><h2 id="confirm-title"></h2></div>
+        <p id="confirm-detail" class="audit-intro"></p>
+        <div class="section-actions">
+          <button class="secondary-button" value="cancel" type="submit">Keep it</button>
+          <button id="confirm-accept" class="primary-button danger" value="confirm" type="submit"></button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="./src/strategy.js"></script>
+  </body>
+</html>

@@ -1,14 +1,28 @@
-import { applyQuotes, executeOrder, getInstrument, marketInstruments, quantityRules, searchIndices, searchInstruments, summarizePortfolio } from "./core/trading.js";
+import { getInstrument, marketInstruments, quantityRules, searchIndices, searchInstruments, summarizePortfolio } from "./core/trading.js";
 import { watchedSymbols } from "./core/news.js";
 import { initNavigation } from "./navigation.js";
-import { loadPortfolio, loadRemotePortfolio, savePortfolio, saveRemotePortfolio } from "./core/storage.js";
+import { fillTerms } from "./core/paper/account.js";
+import { placeOrder } from "./core/paper/orders.js";
+import { createPaperSession, summarizeNotices } from "./paper-session.js";
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const preciseCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const quantityFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const relativeTime = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
-let portfolio = loadPortfolio(localStorage);
+const session = createPaperSession({
+  onChange() {
+    renderMarkets();
+    render();
+    updateOrderForm();
+  },
+  onNotices(notices) {
+    showToast(summarizeNotices(notices));
+    loadNews();
+  },
+  onQuotes: showQuoteStatus,
+  onRemoteLoad: loadNews
+});
 let installPrompt;
 let newsRequestId = 0;
 let toastTimer;
@@ -97,7 +111,7 @@ function showNewsLoading() {
 }
 
 async function loadNews() {
-  const symbols = watchedSymbols(portfolio);
+  const symbols = watchedSymbols(session.account().portfolio);
   const requestId = ++newsRequestId;
   if (symbols.length === 0) {
     byId("news-status").textContent = "Updated just now";
@@ -124,30 +138,16 @@ async function loadNews() {
   }
 }
 
-const QUOTE_REFRESH_MS = 60_000;
-
-async function loadQuotes() {
-  try {
-    const response = await fetch("./api/quotes", { credentials: "same-origin" });
-    if (!response.ok) return;
-    const { quotes } = await response.json();
-    if (!Array.isArray(quotes) || quotes.length === 0) return;
-    applyQuotes(quotes);
-    const latest = quotes.map((quote) => Date.parse(quote?.asOf)).filter((time) => !Number.isNaN(time));
-    byId("market-status").textContent = latest.length > 0
-      ? `Live prices ${formatRelativeTime(new Date(Math.max(...latest)).toISOString())}`
-      : "Live prices";
-    renderMarkets();
-    render();
-    updateOrderForm();
-  } catch {
-    // Keep the cached, illustrative prices when live market data is unavailable.
-  }
+function showQuoteStatus(quotes) {
+  const latest = quotes.map((quote) => Date.parse(quote?.asOf)).filter((time) => !Number.isNaN(time));
+  byId("market-status").textContent = latest.length > 0
+    ? `Live prices ${formatRelativeTime(new Date(Math.max(...latest)).toISOString())}`
+    : "Live prices";
 }
 
 function render() {
-
-  const summary = summarizePortfolio(portfolio);
+  byId("active-account").textContent = session.account().name;
+  const summary = summarizePortfolio(session.account().portfolio);
   byId("portfolio-value").textContent = currency.format(summary.portfolioValue);
   byId("cash-value").textContent = currency.format(summary.cash);
   byId("position-count").textContent = String(summary.positions.length);
@@ -205,11 +205,18 @@ function updateQuantityField(rules) {
   quantityInput.step = (10 ** -rules.decimals).toFixed(rules.decimals);
 }
 
+function estimateTotal(stock, quantity) {
+  if (quantity === 0) return 0;
+  const side = byId("side").value;
+  const { price, fee } = fillTerms(session.account().costs, { side, quantity, type: "market" }, stock.price);
+  return price * quantity + (side === "buy" ? fee : -fee);
+}
+
 function updateOrderForm() {
   const stock = getInstrument(symbolSelect.value);
   if (stock) updateQuantityField(quantityRules(stock.symbol));
   const quantity = Number(quantityInput.value);
-  byId("order-total").textContent = currency.format(stock ? stock.price * (Number.isFinite(quantity) ? quantity : 0) : 0);
+  byId("order-total").textContent = currency.format(stock ? estimateTotal(stock, Number.isFinite(quantity) ? quantity : 0) : 0);
 }
 
 function openTrade(symbol) {
@@ -235,15 +242,11 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(form));
   const order = { ...values, quantity: Number(values.quantity) };
-  const result = executeOrder(portfolio, order);
-  if (result.error) {
-    byId("trade-error").textContent = result.error;
+  const error = session.update((draft, ctx, account) => placeOrder(account, { symbol: order.symbol, side: order.side, quantity: order.quantity }, ctx));
+  if (error) {
+    byId("trade-error").textContent = error;
     return;
   }
-  portfolio = result.portfolio;
-  savePortfolio(localStorage, portfolio);
-  saveRemotePortfolio(localStorage, portfolio, fetch).catch(() => {});
-  render();
   loadNews();
   dialog.close();
   showToast(`${order.side === "buy" ? "Bought" : "Sold"} ${quantityFormat.format(order.quantity)} ${order.symbol}`);
@@ -292,16 +295,9 @@ searchQuery = byId("search").value;
 renderMarkets();
 render();
 loadNews();
-loadQuotes();
-window.setInterval(loadQuotes, QUOTE_REFRESH_MS);
+if (session.day() > 0) byId("market-status").textContent = `Illustrative prices · simulated day ${session.day()}`;
 openTradeFromHash();
-loadRemotePortfolio(localStorage, fetch).then((remotePortfolio) => {
-  if (!remotePortfolio) return;
-  portfolio = remotePortfolio;
-  savePortfolio(localStorage, portfolio);
-  render();
-  loadNews();
-}).catch(() => {});
+session.start();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./service-worker.js"));
