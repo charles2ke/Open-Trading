@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 2026-12-19_
+_Last updated: 2026-12-29_
 
 OpenTrading is primarily a paper-trading simulator. It does not execute real trades unless an operator enables optional Trading 212 order placement, does not provide investment advice, and market data is illustrative only. This policy explains what data the application processes, where it is stored, how long it is kept, and who it may be shared with.
 
@@ -13,7 +13,8 @@ OpenTrading is primarily a paper-trading simulator. It does not execute real tra
 
 ### Portfolio data
 - By default, your simulated cash balance and stock and crypto positions are stored **only on your device** in `localStorage` (`src/core/storage.js`).
-- If server-side persistence is configured (`MONGODB_URI`), your portfolio may also sync to MongoDB, keyed to your pseudonymous identifier, so it can follow you across devices when signed in.
+- Additional paper portfolios, paper orders, recurring plans, alerts, and your trade journal and notes are stored **only on your device** in `localStorage` (`src/core/paper/workspace.js`). They are never sent to the server.
+- If server-side persistence is configured (`MONGODB_URI`), your Main portfolio may also sync to MongoDB, keyed to your pseudonymous identifier, so it can follow you across devices when signed in.
 
 ### Banking data
 - OpenTrading can connect to your bank through an Open Banking (PSD2/FDX-style) provider (`src/server/bank-service.js`). Consent is granted directly with your bank; OpenTrading never receives or stores your banking credentials.
@@ -33,7 +34,7 @@ OpenTrading is primarily a paper-trading simulator. It does not execute real tra
 - If configured with a NewsAPI or Twitter/X API key, OpenTrading sends the ticker symbols you are viewing to that third-party service to fetch related headlines (`src/server/news-service.js`). No other personal data is sent with these requests.
 
 ## 2. What we do not do
-- We do not use analytics, tracking pixels, or third-party scripts. The application's Content Security Policy blocks any script or connection that is not same-origin (`index.html`, `banking.html`, `audit.html`, `learn.html`).
+- We do not use analytics, tracking pixels, or third-party scripts. The application's Content Security Policy blocks any script or connection that is not same-origin (`index.html`, `strategy.html`, `banking.html`, `audit.html`, `learn.html`).
 - We do not sell or share your data with advertisers.
 - We do not store unmasked banking credentials or full account numbers.
 

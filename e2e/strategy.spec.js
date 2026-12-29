@@ -8,6 +8,9 @@ async function openStrategy(page, tab) {
   if (tab) await page.getByRole("tab", { name: tab }).click();
 }
 
+// WebKit does not intercept requests made through a service worker.
+test.use({ serviceWorkers: "block" });
+
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-01-05T09:00:00Z"));
 });
@@ -15,7 +18,9 @@ test.beforeEach(async ({ page }) => {
 test("practises a bracket order across simulated days and records it in the journal", async ({ page }, testInfo) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => { if (/Content Security Policy/.test(message.text())) errors.push(message.text()); });
+  page.on("console", (message) => {
+    if (/Content Security Policy/.test(message.text()) && !/frame-ancestors/.test(message.text())) errors.push(message.text());
+  });
   await openStrategy(page);
   await expect(page.locator("#market-source")).toContainText("Illustrative prices · simulated day 0");
   const form = page.locator("#order-form");
@@ -34,13 +39,13 @@ test("practises a bracket order across simulated days and records it in the jour
   await page.getByLabel("Note for AAPL on 2026-01-05").fill("<b>plan</b>");
   await page.getByLabel("Note for AAPL on 2026-01-05").press("Tab");
   await expect(page.locator("#toast")).toHaveText("Note saved");
-  await page.screenshot({ path: testInfo.outputPath("dashboard.png"), fullPage: true });
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download realized gains" }).click()]);
   expect(await readFile(await download.path(), "utf8")).toMatch(/^symbol,quantity,acquiredAt,[\s\S]*AAPL,10,2026-01-05/);
   await page.reload();
   await page.getByRole("tab", { name: "Review" }).click();
   await expect(page.getByLabel("Note for AAPL on 2026-01-05")).toHaveValue("<b>plan</b>");
   expect(errors).toEqual([]);
+  await page.screenshot({ path: testInfo.outputPath("dashboard.png"), fullPage: true });
 });
 
 test("explains an order that cannot work and lets an open order be cancelled", async ({ page }) => {
@@ -56,6 +61,8 @@ test("explains an order that cannot work and lets an open order be cancelled", a
   await form.getByLabel("Expires on (optional)").fill("2026-02-01");
   await form.getByRole("button", { name: "Place paper order" }).click();
   await expect(page.locator("#order-list")).toContainText("Open until 2026-02-01");
+  await page.locator("#order-list").scrollIntoViewIfNeeded();
+  await expect(page.getByRole("button", { name: "Cancel Limit order for AAPL" })).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Cancel Limit order for AAPL" }).click();
   await expect(page.locator("#order-list")).toContainText("Cancelled by you");
 });

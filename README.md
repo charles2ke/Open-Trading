@@ -41,6 +41,11 @@ The Progressive Web App uses one reviewed codebase across all platforms, works o
 - Validated buy and sell paper orders
 - Paper trade Bitcoin, Ethereum, Solana, XRP, Cardano, and Dogecoin alongside stocks, in fractional amounts down to 0.00000001
 - Portfolio valuation, daily movement, cash, and returns
+- Paper limit, stop-loss, take-profit, and trailing-stop orders with optional expiry on a dedicated [Strategy page](#strategy)
+- Recurring paper investments with pause and skip, and price or percent alerts shown in the app and, if you allow them, as browser notifications
+- Up to 10 paper portfolios, each with its own starting cash, commission, and slippage, resettable at any time
+- Trade journal with notes, win rate, drawdown, profit by asset, benchmark comparison, and first-in-first-out realized-gains and tax-lot CSV exports
+- Moving-average and RSI backtests with a trade-by-trade report that states its data source, period, costs, and limits
 - Responsive, accessible UI with offline caching
 - Connect any bank through Open Banking consent and review masked account details on a dedicated Banking page
 - Built-in support for ICICI Bank, HDFC Bank, and State Bank of India (India), AIB and Bank of Ireland (Ireland), and ABN AMRO (Netherlands)
@@ -114,6 +119,24 @@ Animated placeholders keep the news panel in place while headlines are being fet
 
 ![News feed showing animated shimmer placeholders while data loads](e2e/screenshots/news-loading-desktop.png)
 ![News feed showing animated shimmer placeholders while data loads on mobile](e2e/screenshots/news-loading-mobile.png)
+
+### Strategy
+
+The Strategy page practises risk management on the portfolio shown on the dashboard. Nothing on it can reach a bank or broker.
+
+| Orders and simulated days | Performance review |
+| --- | --- |
+| ![Strategy page with the order form, attached stop-loss and take-profit, and the paper order list](e2e/screenshots/strategy-orders-desktop.png) | ![Performance review with win rate, drawdown, profit by asset, tax lots, and the trade journal](e2e/screenshots/strategy-review-desktop.png) |
+
+| Backtest | Mobile |
+| --- | --- |
+| ![Backtest report with net profit, drawdown, assumptions, limitations, and trades](e2e/screenshots/strategy-backtest-desktop.png) | ![Strategy page on mobile](e2e/screenshots/strategy-orders-mobile.png) |
+
+- **Illustrative prices:** without a market-data provider, prices only move when you advance the simulated clock by 1, 7, or 30 days. The same day always gives the same prices.
+- **Live quotes:** when a provider is configured, orders and alerts are checked about once a minute. An order or alert created on one price source never triggers on the other.
+- **Only while the app is open:** orders, plans, and alerts are checked in your browser. There are no server push or email alerts, and an order fills at the price seen at the check, which can be worse than its stop price.
+- **Backtests use generated prices**, not real market history, so their results say nothing about how a rule would have performed.
+- **Tax reports** use first-in-first-out matching in US dollars. They are a study aid, not tax advice.
 
 ### Research workspace
 
@@ -327,9 +350,10 @@ Packaging must run on the target platform: Windows installers on a Windows machi
 
 | Path | Contents |
 | --- | --- |
-| `index.html`, `research.html`, `banking.html`, `learn.html`, `setup.html`, `audit.html` | Page entry points |
+| `index.html`, `strategy.html`, `research.html`, `banking.html`, `learn.html`, `setup.html`, `audit.html` | Page entry points |
 | `src/core/` | Framework-free trading, banking, FX, quotes, news, and audit logic shared by client and server |
-| `src/core/research/` | Investment research foundation: reference dataset with provenance, statistics, and the screener, DCF, risk, technicals, earnings, dividend, competition, quant, macro, portfolio, watchlist, report, and orchestration engines |
+| `src/core/paper/` | Paper-trading rules: orders, recurring plans, alerts, portfolios, tax lots, and performance |
+| `src/core/research/` | Investment research foundation: reference dataset with provenance, statistics, and the screener, DCF, risk, technicals, earnings, dividend, competition, quant, macro, portfolio, watchlist, report, backtest, and orchestration engines |
 | `src/server/` | Server-side services: authentication, MongoDB repositories, and provider integrations |
 | `src/*.js`, `src/styles.css` | Browser controllers and styling for each page |
 | `scripts/server.js` | Node HTTP server that serves the build and the `/api/*` routes |
@@ -349,7 +373,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Unit tests enforce 100% line, branch, and function coverage for trading, banking, persistence, MongoDB repositories, authentication, and every research analytics engine. Playwright exercises desktop, Android, and iOS experiences and captures screenshots. Each pull request receives a comment linking to its screenshot artifact.
+Unit tests enforce 100% line, branch, and function coverage for trading, paper orders and alerts, backtesting, banking, persistence, MongoDB repositories, authentication, and every research analytics engine. Playwright exercises desktop, Android, and iOS experiences and captures screenshots. Each pull request receives a comment linking to its screenshot artifact.
 
 ## Deployment
 
