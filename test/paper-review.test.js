@@ -106,7 +106,12 @@ test("performance leaves out figures that cannot be measured", () => {
   value.benchmark = { source: "live", prices: { AAPL: 100, MSFT: 100 } };
   assert.equal(accountPerformance(value).benchmarkReturnPercent, null);
   value.equity = value.equity.slice(-1);
-  assert.equal(accountPerformance(value).benchmarkReturnPercent, 100);
+  assert.equal(accountPerformance(value).benchmarkReturnPercent, null);
+  applyQuotes([
+    { symbol: "AAPL", price: 200, previousClose: 200, asOf: new Date(NOW).toISOString() },
+    { symbol: "MSFT", price: 150, previousClose: 150, asOf: new Date(NOW).toISOString() }
+  ], "live");
+  assert.equal(accountPerformance(value).benchmarkReturnPercent, 75);
 });
 
 test("attribution ranks symbols and counts unmatched or closed ones", () => {

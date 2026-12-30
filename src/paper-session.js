@@ -1,11 +1,14 @@
 import {
   advanceDays, applyIllustrativeMarket, changeWorkspace, evaluateWorkspace, findAccount, loadWorkspace, MAIN_ACCOUNT, marketContext, saveWorkspace, WORKSPACE_KEY
 } from "./core/paper/workspace.js";
+import { illustrativeQuotes } from "./core/paper/market.js";
+import { mergeQuotes } from "./core/quotes.js";
 import { loadRemotePortfolio, savePortfolio, saveRemotePortfolio, STORAGE_KEY } from "./core/storage.js";
-import { applyQuotes } from "./core/trading.js";
+import { applyQuotes, instruments } from "./core/trading.js";
 
 const REFRESH_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 8_000;
+const QUOTE_TIMEOUT_MS = 15_000;
 
 export function summarizeNotices(notices) {
   return notices.length > 1 ? `${notices[0]} (+${notices.length - 1} more on the Strategy page)` : notices[0];
@@ -20,8 +23,8 @@ async function notifyDevice(notices) {
   else new Notification("OpenTrading paper trading", options);
 }
 
-function timedFetch(url, options) {
-  return fetch(url, { ...options, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+function timedFetch(url, options, timeout = REQUEST_TIMEOUT_MS) {
+  return fetch(url, { ...options, signal: AbortSignal.timeout(timeout) });
 }
 
 // Shared by the dashboard and the Strategy page. Every change starts from storage so open tabs do not overwrite each other.
@@ -55,11 +58,12 @@ export function createPaperSession({ onChange, onNotices, onQuotes = () => {}, o
 
   async function refreshQuotes() {
     try {
-      const response = await timedFetch("./api/quotes", { credentials: "same-origin" });
+      const response = await timedFetch("./api/quotes", { credentials: "same-origin" }, QUOTE_TIMEOUT_MS);
       if (!response.ok) return;
       const { quotes } = await response.json();
       if (!Array.isArray(quotes) || quotes.length === 0) return;
-      applyQuotes(quotes);
+      const baseline = mergeQuotes(instruments, illustrativeQuotes(workspace.day, workspace.epoch ?? Date.now()), "illustrative");
+      applyQuotes(quotes, "live", baseline);
       onQuotes(quotes);
       onChange();
     } catch {

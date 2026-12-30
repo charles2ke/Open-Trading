@@ -15,6 +15,7 @@ function createWorkspace(portfolio, at) {
   return {
     version: 1,
     day: 0,
+    epoch: Date.parse(at),
     sequence: 0,
     activeId: MAIN_ACCOUNT,
     accounts: [createAccount({ id: MAIN_ACCOUNT, name: "Main", portfolio, at })],
@@ -35,6 +36,7 @@ function isAccount(value) {
 function isWorkspace(value) {
   return value?.version === 1 &&
     Number.isInteger(value.day) && value.day >= 0 && value.day <= MAX_SIMULATED_DAYS &&
+    (value.epoch === undefined || Number.isFinite(value.epoch)) &&
     Number.isInteger(value.sequence) &&
     [value.accounts, value.alerts, value.alertHistory].every(Array.isArray) &&
     value.accounts.every(isAccount) &&
@@ -61,6 +63,7 @@ export function loadWorkspace(storage, now = Date.now()) {
   const portfolio = loadPortfolio(storage);
   const workspace = storedWorkspace(storage);
   if (!workspace) return createWorkspace(portfolio, at);
+  if (!Number.isFinite(workspace.epoch)) workspace.epoch = now;
   syncPortfolio(findAccount(workspace, MAIN_ACCOUNT), portfolio, at);
   return workspace;
 }
@@ -72,11 +75,20 @@ export function saveWorkspace(storage, workspace) {
 
 export function marketContext(workspace, now = Date.now()) {
   const source = marketSource();
-  return { source, now: marketTime(workspace.day, source, now) };
+  const liveNow = now;
+  const illustrativeNow = marketTime(workspace.day, "illustrative", workspace.epoch ?? now);
+  return {
+    source,
+    now: source === "live" ? liveNow : illustrativeNow,
+    liveNow,
+    illustrativeNow
+  };
 }
 
 export function applyIllustrativeMarket(workspace, now = Date.now()) {
-  if (marketSource() === "illustrative") applyQuotes(illustrativeQuotes(workspace.day, now), "illustrative");
+  if (marketSource() === "illustrative") {
+    applyQuotes(illustrativeQuotes(workspace.day, workspace.epoch ?? now), "illustrative");
+  }
 }
 
 export function changeWorkspace(workspace, change) {

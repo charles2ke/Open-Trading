@@ -1,6 +1,6 @@
 import { getInstrument, validateOrder } from "../trading.js";
 import { addEvent, fillOrder, fillTerms, nextId } from "./account.js";
-import { priceSource } from "./market.js";
+import { priceSource, sourceTime } from "./market.js";
 
 export const ORDER_TYPES = Object.freeze({
   market: "Market",
@@ -55,7 +55,7 @@ function attachedExitProblem({ side, stopLoss, takeProfit }, entryPrice) {
   return "";
 }
 
-function orderProblem(account, order, now) {
+function orderProblem(account, order, ctx) {
   if (!Object.hasOwn(ORDER_TYPES, order.type)) return "Choose a supported order type.";
   const instrument = getInstrument(order.symbol);
   if (!instrument) return "Select a supported asset.";
@@ -65,7 +65,8 @@ function orderProblem(account, order, now) {
   const entryPrice = order.type === "limit" ? order.triggerPrice : instrument.price;
   const exitProblem = attachedExitProblem(order, entryPrice);
   if (exitProblem) return exitProblem;
-  if (order.expiresAt !== null && !(order.expiresAt > now)) return "Choose an expiry date that is not in the past.";
+  const expiryNow = sourceTime(ctx, priceSource(instrument));
+  if (order.expiresAt !== null && !(order.expiresAt > expiryNow)) return "Choose an expiry date that is not in the past.";
   return validateOrder(account.portfolio, order, fillTerms(account.costs, order, entryPrice));
 }
 
@@ -95,8 +96,9 @@ function openAttachedExits(account, order, ctx) {
 // Mutates the given draft account; workspace.js always passes a copy.
 export function placeOrder(account, input, ctx) {
   const order = parseOrder(input);
-  const error = orderProblem(account, order, ctx.now);
+  const error = orderProblem(account, order, ctx);
   if (error) return error;
+  ctx = { ...ctx, now: sourceTime(ctx, priceSource(getInstrument(order.symbol))) };
   if (order.type !== "market") {
     openOrder(account, order, ctx);
     return "";
@@ -159,9 +161,10 @@ export function evaluateOrders(account, ctx) {
   const notices = [];
   for (const order of account.orders.filter((candidate) => candidate.status === "open")) {
     if (order.status !== "open") continue;
-    if (order.expiresAt !== null && ctx.now > order.expiresAt) {
-      close(order, "expired", ctx, "Expired unfilled");
-      addEvent(account, ctx, order.symbol, `${ORDER_TYPES[order.type]} order expired unfilled.`);
+    const sourceNow = sourceTime(ctx, order.source);
+    if (order.expiresAt !== null && sourceNow > order.expiresAt) {
+      close(order, "expired", { ...ctx, now: sourceNow }, "Expired unfilled");
+      addEvent(account, { ...ctx, now: sourceNow }, order.symbol, `${ORDER_TYPES[order.type]} order expired unfilled.`);
       notices.push(`Paper ${ORDER_TYPES[order.type].toLowerCase()} order for ${order.symbol} expired`);
       continue;
     }
@@ -169,7 +172,7 @@ export function evaluateOrders(account, ctx) {
     // A live-price order must never trigger on an illustrative fallback price, or the reverse.
     if (priceSource(instrument) !== order.source) continue;
     order.highPrice = Math.max(order.highPrice, instrument.price);
-    if (isTriggered(order, instrument.price)) notices.push(executeTriggered(account, order, ctx));
+    if (isTriggered(order, instrument.price)) notices.push(executeTriggered(account, order, { ...ctx, now: sourceNow }));
   }
   return notices;
 }

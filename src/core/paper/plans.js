@@ -1,6 +1,6 @@
 import { ASSET_CLASSES, getInstrument } from "../trading.js";
 import { addEvent, fillOrder, fillTerms, nextId } from "./account.js";
-import { DAY_MS, priceSource } from "./market.js";
+import { DAY_MS, priceSource, sourceTime } from "./market.js";
 
 export const FREQUENCIES = Object.freeze({ weekly: "Weekly", biweekly: "Every two weeks", monthly: "Monthly" });
 
@@ -21,9 +21,20 @@ export function nextRunAt(plan) {
 }
 
 function affordableQuantity(costs, instrument, amount) {
-  const { price } = fillTerms(costs, { side: "buy", quantity: 0, type: "recurring" }, instrument.price);
-  const scale = 10 ** ASSET_CLASSES[instrument.assetClass].decimals;
-  return Math.max(0, Math.floor(((amount - costs.commission) / (price * (1 + costs.feePercent / 100))) * scale) / scale);
+  const rules = ASSET_CLASSES[instrument.assetClass];
+  const scale = 10 ** rules.decimals;
+  const maxUnits = Math.floor(rules.maxQuantity * scale);
+  let low = 0;
+  let high = maxUnits;
+  while (low <= high) {
+    const units = Math.floor((low + high) / 2);
+    const quantity = units / scale;
+    const terms = fillTerms(costs, { side: "buy", quantity, type: "recurring" }, instrument.price);
+    const total = terms.price * quantity + terms.fee;
+    if (total <= amount) low = units + 1;
+    else high = units - 1;
+  }
+  return high >= 0 ? high / scale : 0;
 }
 
 export function createPlan(account, input, ctx) {
@@ -32,7 +43,7 @@ export function createPlan(account, input, ctx) {
   if (!Object.hasOwn(FREQUENCIES, input.frequency)) return "Choose how often to invest.";
   const amount = Number(input.amount);
   if (!(amount >= 1 && amount <= 1_000_000)) return "The amount must be between $1 and $1,000,000.";
-  const today = startOfDay(ctx.now);
+  const today = startOfDay(sourceTime(ctx, priceSource(instrument)));
   const startAt = input.startOn ? Date.parse(`${input.startOn}T00:00:00.000Z`) : today;
   if (!(startAt >= today)) return "Choose a start date that is not in the past.";
   if (affordableQuantity(account.costs, instrument, amount) === 0) {
@@ -47,6 +58,7 @@ export function createPlan(account, input, ctx) {
 export function changePlan(account, id, action, ctx) {
   const plan = account.plans.find((candidate) => candidate.id === id);
   if (!plan) return "This recurring investment no longer exists.";
+  ctx = { ...ctx, now: sourceTime(ctx, plan.source) };
   if (action === "remove") {
     account.plans = account.plans.filter((candidate) => candidate !== plan);
     addEvent(account, ctx, plan.symbol, "Recurring investment removed.");
@@ -80,12 +92,13 @@ export function evaluatePlans(account, ctx) {
   const notices = [];
   for (const plan of account.plans) {
     const instrument = getInstrument(plan.symbol);
-    if (plan.status !== "active" || priceSource(instrument) !== plan.source || nextRunAt(plan) > ctx.now) continue;
+    const planCtx = { ...ctx, now: sourceTime(ctx, plan.source) };
+    if (plan.status !== "active" || priceSource(instrument) !== plan.source || nextRunAt(plan) > planCtx.now) continue;
     let missed = 0;
-    while (occurrence(plan, plan.next + missed + 1) <= ctx.now) missed += 1;
-    if (missed > 0) addEvent(account, ctx, plan.symbol, `${missed} earlier recurring date(s) missed and not backfilled.`);
+    while (occurrence(plan, plan.next + missed + 1) <= planCtx.now) missed += 1;
+    if (missed > 0) addEvent(account, planCtx, plan.symbol, `${missed} earlier recurring date(s) missed and not backfilled.`);
     plan.next += missed + 1;
-    notices.push(buyForPlan(account, plan, instrument, ctx));
+    notices.push(buyForPlan(account, plan, instrument, planCtx));
   }
   return notices;
 }

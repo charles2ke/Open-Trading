@@ -163,6 +163,29 @@ test("orders never trigger on a price from another source", () => {
   assert.equal(evaluateOrders(value, ctx).length, 1);
 });
 
+test("expiry uses the order source clock", () => {
+  const value = holding();
+  setPrice("AAPL", 100, "live");
+  placeOrder(value, { symbol: "AAPL", side: "sell", type: "limit", quantity: 1, triggerPrice: 110, expiresOn: "2026-03-10" }, {
+    now: NOW,
+    liveNow: NOW,
+    illustrativeNow: NOW + 30 * 86_400_000,
+    source: "live"
+  });
+  assert.equal(value.orders[0].status, "open");
+  assert.equal(
+    evaluateOrders(value, { now: NOW + 30 * 86_400_000, liveNow: NOW, illustrativeNow: NOW + 30 * 86_400_000, source: "illustrative" }).length,
+    0
+  );
+  assert.equal(value.orders[0].status, "open");
+  resetQuotes();
+  assert.equal(
+    evaluateOrders(value, { now: NOW, liveNow: Date.parse("2026-03-11T00:00:00Z"), illustrativeNow: NOW, source: "illustrative" }).length,
+    1
+  );
+  assert.equal(value.orders[0].status, "expired");
+});
+
 test("outside changes are adopted as flows, not profit", () => {
   const value = holding();
   placeOrder(value, { symbol: "AAPL", side: "sell", type: "stop-loss", quantity: 10, triggerPrice: 90 }, ctx);

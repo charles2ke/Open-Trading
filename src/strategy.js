@@ -18,6 +18,8 @@ const preciseCurrency = new Intl.NumberFormat("en-US", { style: "currency", curr
 const quantityFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const byId = (id) => document.getElementById(id);
 let toastTimer;
+let settingsAccountId = null;
+let renderedAccountId = null;
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -89,6 +91,7 @@ function renderHeader() {
   byId("strategy-costs").textContent = `Costs: ${money(account.costs.commission)} + ${account.costs.feePercent}% · slippage ${account.costs.slippagePercent}%`;
   byId("strategy-orders").textContent = String(account.orders.filter((order) => order.status === "open").length);
   byId("strategy-plans").textContent = `${account.plans.filter((plan) => plan.status === "active").length} active recurring investments`;
+  fillSettings();
   return performance;
 }
 
@@ -168,7 +171,7 @@ function renderReview(performance) {
   const entries = account.journal.slice(-JOURNAL_ROWS).reverse();
   byId("journal").innerHTML = table(`Journal (latest ${JOURNAL_ROWS})`, ["When", "Asset", "What happened", "Prices used", "Your note"], entries.map((entry) => [
     day(entry.at), entry.symbol, describeEntry(entry), SOURCE_LABELS[entry.source] ?? "—",
-    { html: `<input class="journal-note" data-note="${escapeHtml(entry.id)}" maxlength="500" value="${escapeHtml(entry.note)}" aria-label="${escapeHtml(`Note for ${entry.symbol} on ${day(entry.at)}`)}">` }
+    { html: `<input class="journal-note" data-note="${escapeHtml(entry.id)}" data-account="${escapeHtml(account.id)}" maxlength="500" value="${escapeHtml(entry.note)}" aria-label="${escapeHtml(`Note for ${entry.symbol} on ${day(entry.at)}`)}">` }
   ]), "Your paper trades will appear here.");
 }
 
@@ -182,18 +185,31 @@ function renderAccounts() {
 }
 
 function render() {
+  const activeAction = document.activeElement?.closest("[data-action]");
+  const actionAccountId = activeAction ? renderedAccountId : null;
   const performance = renderHeader();
   renderOrders();
   renderPlans();
   renderAlerts();
   // Re-rendering would discard a journal note that is still being typed.
-  if (!document.activeElement?.matches("[data-note]")) renderReview(performance);
+  const noteInput = document.activeElement?.matches("[data-note]") ? document.activeElement : null;
+  if (!noteInput) renderReview(performance);
+  else if (noteInput.dataset.account !== session.account().id) noteInput.dataset.stale = "true";
   renderAccounts();
   updateOrderForm();
+  renderedAccountId = session.account().id;
+  if (actionAccountId === session.account().id && activeAction) {
+    const replacement = [...document.querySelectorAll("[data-action]")].find((button) =>
+      button.dataset.action === activeAction.dataset.action && button.dataset.id === activeAction.dataset.id);
+    replacement?.focus({ preventScroll: true });
+  }
 }
 
 function fillSettings() {
-  const { costs, startingValue } = session.account();
+  const account = session.account();
+  if (settingsAccountId === account.id) return;
+  settingsAccountId = account.id;
+  const { costs, startingValue } = account;
   const { elements } = byId("settings-form");
   for (const [name, value] of Object.entries(costs)) elements[name].value = value;
   elements.startingCash.value = Number(Math.max(100, startingValue).toFixed(2));
@@ -204,6 +220,7 @@ function updateOrderForm() {
   const { symbol, type, side } = form.elements;
   form.querySelectorAll("[data-types]").forEach((label) => {
     label.hidden = !label.dataset.types.split(" ").includes(type.value) || ("buyOnly" in label.dataset && side.value !== "buy");
+    label.querySelectorAll("input, select, textarea").forEach((control) => { control.disabled = label.hidden; });
   });
   const instrument = getInstrument(symbol.value);
   const held = session.account().portfolio.positions[symbol.value]?.quantity ?? 0;
@@ -337,7 +354,16 @@ document.querySelector(".content").addEventListener("click", async (event) => {
 
 byId("journal").addEventListener("change", (event) => {
   const { note } = event.target.dataset;
-  if (note) showToast(session.update((draft) => setNote(draft, note, event.target.value)) || "Note saved");
+  if (note) {
+    if (event.target.dataset.stale === "true" || event.target.dataset.account !== session.account().id) {
+      showToast("Active portfolio changed; note not saved");
+      return;
+    }
+    const accountId = event.target.dataset.account;
+    showToast(session.update((draft, ctx, account) => account.id === accountId
+      ? setNote(draft, note, event.target.value)
+      : "Active portfolio changed; note not saved") || "Note saved");
+  }
 });
 
 byId("account-select").addEventListener("change", (event) => {

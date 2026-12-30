@@ -1,6 +1,6 @@
 import { getInstrument } from "../trading.js";
 import { nextId } from "./account.js";
-import { priceSource, SOURCE_LABELS } from "./market.js";
+import { priceSource, sourceTime, SOURCE_LABELS } from "./market.js";
 
 const MAX_ALERTS = 50;
 const MAX_HISTORY = 50;
@@ -53,7 +53,7 @@ export function evaluateAlerts(workspace, ctx) {
     if (met && alert.armed) {
       const message = describeAlert(alert);
       notices.push(`Price alert: ${message} (${SOURCE_LABELS[alert.source].toLowerCase()}, no order placed)`);
-      workspace.alertHistory.unshift({ at: new Date(ctx.now).toISOString(), message, price: instrument.price, source: alert.source });
+      workspace.alertHistory.unshift({ at: new Date(sourceTime(ctx, alert.source)).toISOString(), message, price: instrument.price, source: alert.source });
       if (alert.repeat === "once") alert.status = "triggered";
     }
     alert.armed = !met;

@@ -47,3 +47,7 @@ export function illustrativeQuotes(day, now) {
 export function marketTime(day, source, now) {
   return source === "live" ? now : now + day * DAY_MS;
 }
+
+export function sourceTime(ctx, source) {
+  return source === "live" ? (ctx.liveNow ?? ctx.now) : (ctx.illustrativeNow ?? ctx.now);
+}

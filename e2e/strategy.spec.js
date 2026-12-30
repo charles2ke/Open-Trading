@@ -51,6 +51,11 @@ test("practises a bracket order across simulated days and records it in the jour
 test("explains an order that cannot work and lets an open order be cancelled", async ({ page }) => {
   await openStrategy(page);
   const form = page.locator("#order-form");
+  await form.getByLabel("Order type").selectOption("trailing-stop");
+  await form.getByLabel("Trail by (%)").fill("51");
+  await form.getByLabel("Order type").selectOption("market");
+  await form.getByRole("button", { name: "Place paper order" }).click();
+  await expect(page.locator("#order-error")).toBeEmpty();
   await form.getByLabel("Order type").selectOption("stop-loss");
   await expect(form.getByLabel("Side")).toBeHidden();
   await form.getByLabel("Order price ($)").fill("500");
@@ -87,6 +92,10 @@ test("live alerts are labelled, and an illustrative price never triggers them", 
   await page.getByLabel("Level").fill("210");
   await page.getByRole("button", { name: "Create alert" }).click();
   await expect(page.locator("#alert-list")).toContainText("Active");
+  const removeButton = page.locator("#alert-list [data-action='remove-alert']");
+  await removeButton.focus();
+  await page.clock.fastForward(60_000);
+  await expect(removeButton).toBeFocused();
 
   quotes = [];
   await page.goto("/");
@@ -114,6 +123,13 @@ test("a second portfolio has its own cash and costs, and trades from the dashboa
   await form.getByLabel("Commission per order ($)").fill("5");
   await form.getByRole("button", { name: "Create portfolio" }).click();
   await expect(page.locator("#strategy-cash")).toHaveText("$1,000.00");
+  await page.getByLabel("Starting cash after reset ($)").fill("2222");
+  const otherPage = await page.context().newPage();
+  await openStrategy(otherPage, "Portfolios");
+  await otherPage.locator("#account-select").selectOption("main");
+  await expect(page.getByLabel("Starting cash after reset ($)")).toHaveValue("100000");
+  await otherPage.locator("#account-select").selectOption({ label: "Small budget" });
+  await otherPage.close();
 
   await page.goto("/");
   await expect(page.locator("#active-account")).toHaveText("Small budget");
@@ -134,6 +150,25 @@ test("a second portfolio has its own cash and costs, and trades from the dashboa
   await page.getByRole("button", { name: "Delete portfolio" }).click();
   await page.locator("#confirm-accept").click();
   await expect(page.locator("#strategy-cash")).toHaveText("$100,000.00");
+});
+
+test("does not save a journal note after the active portfolio changes", async ({ page }) => {
+  await openStrategy(page);
+  await page.getByRole("button", { name: "Place paper order" }).click();
+  await page.getByRole("tab", { name: "Portfolios" }).click();
+  const accountForm = page.locator("#account-form");
+  await accountForm.getByLabel("Name").fill("Other");
+  await accountForm.getByRole("button", { name: "Create portfolio" }).click();
+  await page.locator("#account-select").selectOption("main");
+  await page.getByRole("tab", { name: "Review" }).click();
+  const note = page.getByLabel("Note for AAPL on 2026-01-05");
+  await note.fill("unsaved note");
+  const otherPage = await page.context().newPage();
+  await openStrategy(otherPage, "Portfolios");
+  await otherPage.locator("#account-select").selectOption({ label: "Other" });
+  await note.press("Tab");
+  await expect(page.locator("#toast")).toHaveText("Active portfolio changed; note not saved");
+  await otherPage.close();
 });
 
 test("a fill in Main is saved to the server", async ({ page }) => {

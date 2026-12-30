@@ -1,11 +1,12 @@
 const CACHE = "opentrading-v4";
 const ASSETS = ["./", "./index.html", "./learn.html", "./research.html", "./strategy.html", "./setup.html", "./banking.html", "./audit.html", "./assets/icon.svg", "./manifest.webmanifest"];
+const BUILD_ASSETS = [];
 
 function isPrivatePath(pathname) {
   return /(^|\/)(api|auth)\//.test(pathname);
 }
 
-self.addEventListener("install", (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS))));
+self.addEventListener("install", (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll([...new Set([...ASSETS, ...BUILD_ASSETS])]))));
 self.addEventListener("activate", (event) => event.waitUntil(
   caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
 ));

@@ -58,7 +58,8 @@ test("replaces unreadable workspace data with a fresh workspace", () => {
   const valid = loadWorkspace(memoryStorage(), NOW);
   const broken = [
     "{", "null", JSON.stringify({ ...valid, version: 2 }), JSON.stringify({ ...valid, day: -1 }), JSON.stringify({ ...valid, activeId: "gone" }),
-    JSON.stringify({ ...valid, accounts: [null] }), JSON.stringify({ ...valid, accounts: [{ ...valid.accounts[0], costs: undefined }] }), JSON.stringify({ ...valid, accounts: [] })
+    JSON.stringify({ ...valid, epoch: "invalid" }), JSON.stringify({ ...valid, accounts: [null] }),
+    JSON.stringify({ ...valid, accounts: [{ ...valid.accounts[0], costs: undefined }] }), JSON.stringify({ ...valid, accounts: [] })
   ];
   for (const value of broken) assert.deepEqual(loadWorkspace(memoryStorage({ [WORKSPACE_KEY]: value }), NOW), valid);
 });
@@ -165,6 +166,25 @@ test("recurring plans keep to the calendar and buy within the amount", () => {
   assert.deepEqual(account.plans.map((item) => nextRunAt(item) - start), [7 * DAY, 14 * DAY]);
 });
 
+test("recurring plans account for rounded costs and maximum quantity", () => {
+  setPrice("ETH", 3612.85);
+  const eth = createAccount({
+    id: "eth", name: "ETH", startingCash: 100, costs: { commission: 0, feePercent: 0.1, slippagePercent: 0 }, at: "2026-01-31"
+  });
+  assert.equal(createPlan(eth, { symbol: "ETH", amount: 100, frequency: "weekly" }, ctx), "");
+  assert.deepEqual(evaluatePlans(eth, ctx), ["Paper recurring buy filled: 0.0276513 ETH"]);
+  assert.ok(eth.portfolio.cash >= 0);
+
+  setPrice("HSBA", 13.76);
+  const hsba = createAccount({
+    id: "hsba", name: "HSBA", startingCash: 300_000, costs: { commission: 0, feePercent: 0, slippagePercent: 0 }, at: "2026-01-31"
+  });
+  assert.equal(createPlan(hsba, { symbol: "HSBA", amount: 200_000, frequency: "monthly" }, ctx), "");
+  assert.deepEqual(evaluatePlans(hsba, ctx), ["Paper recurring buy filled: 10000 HSBA"]);
+  hsba.costs.commission = 100;
+  assert.match(createPlan(hsba, { symbol: "HSBA", amount: 1, frequency: "weekly" }, ctx), /minimum quantity/);
+});
+
 test("simulated days evaluate every portfolio deterministically and stop for live prices", () => {
   const start = () => {
     resetQuotes();
@@ -194,4 +214,33 @@ test("simulated days evaluate every portfolio deterministically and stop for liv
   resetQuotes();
   applyIllustrativeMarket(first.workspace);
   assert.equal(advanceDays(first.workspace, 1).workspace.day, 31);
+});
+
+test("reopening does not advance illustrative time with the wall clock", () => {
+  const start = () => changeWorkspace(loadWorkspace(memoryStorage(), NOW), (draft) =>
+    createPlan(findAccount(draft), { symbol: "BTC", amount: 100, frequency: "weekly" }, ctx)).workspace;
+  const advanced = advanceDays(start(), 30, NOW).workspace;
+  const later = NOW + 10 * DAY;
+  const reopened = marketContext(advanced, later);
+  assert.equal(reopened.illustrativeNow, NOW + 30 * DAY);
+  assert.equal(reopened.liveNow, later);
+  assert.equal(reopened.now, NOW + 30 * DAY);
+  const legacy = { ...advanced };
+  delete legacy.epoch;
+  const storage = memoryStorage({ [WORKSPACE_KEY]: JSON.stringify(legacy) });
+  assert.equal(loadWorkspace(storage, NOW).epoch, NOW);
+  assert.equal(marketContext(legacy, NOW).illustrativeNow, NOW + 30 * DAY);
+  applyIllustrativeMarket(legacy, NOW);
+});
+
+test("illustrative plans use simulated time even when another asset has live quotes", () => {
+  const workspace = loadWorkspace(memoryStorage(), NOW);
+  setPrice("AAPL", 100, "live");
+  const later = marketContext(workspace, NOW + 8 * DAY);
+  const account = findAccount(workspace);
+  assert.equal(createPlan(account, { symbol: "BTC", amount: 100, frequency: "weekly" }, later), "");
+  assert.equal(account.plans[0].startAt, Math.floor(NOW / DAY) * DAY);
+  const first = evaluateWorkspace(workspace, NOW + 8 * DAY);
+  assert.equal(first.notices.length, 1);
+  assert.equal(evaluateWorkspace(first.workspace, NOW + 16 * DAY).notices.length, 0);
 });

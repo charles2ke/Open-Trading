@@ -134,7 +134,7 @@ The Strategy page practises risk management on the portfolio shown on the dashbo
 
 - **Illustrative prices:** without a market-data provider, prices only move when you advance the simulated clock by 1, 7, or 30 days. The same day always gives the same prices.
 - **Live quotes:** when a provider is configured, orders and alerts are checked about once a minute. An order or alert created on one price source never triggers on the other.
-- **Only while the app is open:** orders, plans, and alerts are checked in your browser. There are no server push or email alerts, and an order fills at the price seen at the check, which can be worse than its stop price.
+- **Keep Dashboard or Strategy open:** orders, plans, and alerts are checked in your browser only while one of those pages is open. There are no server push or email alerts, and an order fills at the price seen at the check, which can be worse than its stop price.
 - **Backtests use generated prices**, not real market history, so their results say nothing about how a rule would have performed.
 - **Tax reports** use first-in-first-out matching in US dollars. They are a study aid, not tax advice.
 

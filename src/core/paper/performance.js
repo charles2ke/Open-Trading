@@ -16,9 +16,9 @@ function percent(value) {
 function benchmarkReturn({ benchmark, equity }, source) {
   if (!benchmark || benchmark.source !== source || equity.some((point) => point.source !== source)) return null;
   const prices = basketPrices(source);
-  const returns = Object.entries(benchmark.prices)
-    .filter(([symbol]) => prices[symbol])
-    .map(([symbol, price]) => prices[symbol] / price - 1);
+  const constituents = Object.entries(benchmark.prices);
+  if (constituents.some(([symbol]) => !prices[symbol])) return null;
+  const returns = constituents.map(([symbol, price]) => prices[symbol] / price - 1);
   return percent(mean(returns));
 }
 
