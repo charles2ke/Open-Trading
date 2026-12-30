@@ -12,6 +12,7 @@ import { AuthService, providerSettings, sessionCookie } from "../src/server/auth
 import { createBankService } from "../src/server/bank-service.js";
 import { brokerOrderSettings, canPlaceBrokerOrders, createBrokerService } from "../src/server/broker-service.js";
 import { createFxService } from "../src/server/fx-service.js";
+import { createHealthCheck } from "../src/server/healthcheck.js";
 import { createMarketDataService } from "../src/server/market-data-service.js";
 import { createNewsService } from "../src/server/news-service.js";
 import { connectDataStore } from "../src/server/portfolio-repository.js";
@@ -23,6 +24,7 @@ const port = Number(process.env.PORT || 4173);
 const types = { ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const mongoUri = process.env.MONGODB_URI;
 
+let dataStoreInitializationComplete = !mongoUri;
 function log(level, event, details = {}) {
   const record = JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...details });
   (level === "error" ? console.error : console.log)(record);
@@ -37,7 +39,13 @@ function sanitizedError(error) {
 }
 
 const dataStorePromise = mongoUri
-  ? connectDataStore(mongoUri, process.env.MONGODB_DATABASE).catch((error) => {
+  ? connectDataStore(mongoUri, process.env.MONGODB_DATABASE)
+    .then((dataStore) => {
+      dataStoreInitializationComplete = true;
+      return dataStore;
+    })
+    .catch((error) => {
+      dataStoreInitializationComplete = true;
       if (error.message === "DATA_PRIVACY_KEY must be configured in production.") throw error;
       log("error", "mongodb.connection_failed", sanitizedError(error));
       return null;
@@ -66,6 +74,12 @@ const brokerOrders = brokerOrderSettings(process.env);
 const orderLimiters = brokerOrderLimiters(realMoney);
 const orderConfirmations = new ConfirmationStore();
 const allowedOriginHosts = trustedHosts(process.env.APP_BASE_URL);
+const healthCheck = createHealthCheck({
+  databaseConfigured: Boolean(mongoUri),
+  isInitialized: () => dataStoreInitializationComplete,
+  dataStorePromise,
+  onPingFailure: (error) => log("error", "mongodb.readiness_ping_failed", sanitizedError(error))
+});
 
 function sendJson(response, status, value) {
   response.writeHead(status, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -494,17 +508,8 @@ const server = createServer(async (request, response) => {
     parsedUrl = new URL(request.url, process.env.APP_BASE_URL || `http://127.0.0.1:${port}`);
     pathname = decodeURIComponent(parsedUrl.pathname);
     if (pathname === "/healthz" && request.method === "GET") {
-      const dataStore = await dataStorePromise.catch(() => null);
-      let ready = !mongoUri || Boolean(dataStore);
-      if (ready && mongoUri) {
-        try {
-          await dataStore.check();
-        } catch (error) {
-          ready = false;
-          log("error", "mongodb.readiness_ping_failed", sanitizedError(error));
-        }
-      }
-      return sendJson(response, ready ? 200 : 503, { status: ready ? "ok" : "unavailable" });
+      const { statusCode, body } = await healthCheck();
+      return sendJson(response, statusCode, body);
     }
     if ((pathname.startsWith("/api/") || pathname.startsWith("/auth/")) && isStateChanging(request.method) && !isSameOrigin(request.headers, allowedOriginHosts)) {
       return sendJson(response, 403, { error: "Cross-origin requests are not allowed." });
@@ -572,10 +577,18 @@ const server = createServer(async (request, response) => {
   }
 });
 
+server.requestTimeout = 15_000;
+server.headersTimeout = 10_000;
 server.listen(port, "127.0.0.1", () => log("info", "server.started", { port }));
 
 let shuttingDown = false;
 let shutdownDrainDeadline;
+const requestedShutdownTimeout = Number(process.env.SERVER_SHUTDOWN_TIMEOUT_MS);
+const shutdownDrainTimeoutMs = Number.isSafeInteger(requestedShutdownTimeout)
+  && requestedShutdownTimeout >= 90_000
+  && requestedShutdownTimeout <= 600_000
+  ? requestedShutdownTimeout
+  : 120_000;
 function shutdown(signal) {
   if (shuttingDown) {
     process.exit(1);
@@ -585,18 +598,19 @@ function shutdown(signal) {
   shutdownDrainDeadline = setTimeout(() => {
     log("error", "server.shutdown_failed", { signal, reason: "drain_deadline" });
     process.exit(1);
-  }, 10_000);
-  shutdownDrainDeadline.unref();
+  }, shutdownDrainTimeoutMs);
   server.close(async () => {
-    clearTimeout(shutdownDrainDeadline);
-    shutdownDrainDeadline = undefined;
     try {
       const dataStore = await dataStorePromise.catch(() => null);
       await dataStore?.close();
       log("info", "server.shutdown_complete", { signal });
+      clearTimeout(shutdownDrainDeadline);
+      shutdownDrainDeadline = undefined;
     } catch (error) {
       log("error", "server.shutdown_failed", { signal, ...sanitizedError(error) });
-      process.exitCode = 1;
+      clearTimeout(shutdownDrainDeadline);
+      shutdownDrainDeadline = undefined;
+      process.exit(1);
     }
   });
 }

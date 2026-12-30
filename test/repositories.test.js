@@ -200,6 +200,7 @@ test("connects one MongoDB client for all repositories", async () => {
     constructor(uri, options) {
       assert.equal(uri, "mongodb://example");
       assert.equal(options.maxPoolSize, 10);
+      assert.equal(options.timeoutMS, 5_000);
     }
     async connect() {}
     async close() {

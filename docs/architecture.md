@@ -142,7 +142,7 @@ State-changing `/api/*` and `/auth/*` requests (anything other than `GET`, `HEAD
 
 Vite builds the browser assets into `dist/`. `npm run dev` first builds those assets and then starts the Node server on `127.0.0.1:4173`. GitHub Pages deployment publishes the static build for the PWA; a deployment that needs remote portfolios or sign-in must also run the Node server with MongoDB and the relevant OIDC configuration.
 
-The server writes lifecycle, database connection, and audit-write events as structured JSON without including error details that could expose provider credentials. `GET /healthz` is suitable for a readiness probe. On `SIGINT` or `SIGTERM`, it stops accepting new connections, waits for active requests, and closes MongoDB.
+The server writes lifecycle, database connection, and audit-write events as structured JSON without including error details that could expose provider credentials. `GET /healthz` is suitable for a readiness probe; it returns `503` while MongoDB initialization is pending or unavailable and checks the live connection after initialization. MongoDB operations time out after 5 seconds, HTTP request bodies after 15 seconds, and provider calls after 10 seconds. A transfer is therefore bounded to 75 seconds, including database initialization, session and connection checks, payment submission, portfolio persistence, and audit writing. On `SIGINT` or `SIGTERM`, the server stops accepting new connections, waits for active requests, and closes MongoDB. `SERVER_SHUTDOWN_TIMEOUT_MS` controls the hard shutdown deadline (90,000–600,000 milliseconds; default 120,000), leaving time beyond the transfer bound for datastore cleanup.
 
 ## Desktop apps
 

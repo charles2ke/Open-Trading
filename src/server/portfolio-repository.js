@@ -221,7 +221,8 @@ export async function connectDataStore(uri, databaseName = "opentrading", Client
     maxPoolSize: 10,
     minPoolSize: 0,
     maxIdleTimeMS: 30_000,
-    serverSelectionTimeoutMS: 5_000
+    serverSelectionTimeoutMS: 5_000,
+    timeoutMS: 5_000
   });
   await client.connect();
   const database = client.db(databaseName);
