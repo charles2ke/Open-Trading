@@ -28,10 +28,18 @@ function log(level, event, details = {}) {
   (level === "error" ? console.error : console.log)(record);
 }
 
+function sanitizedError(error) {
+  const details = { errorName: typeof error?.name === "string" ? error.name.slice(0, 128) : "Error" };
+  if (typeof error?.code === "string" || typeof error?.code === "number") {
+    details.errorCode = String(error.code).slice(0, 128);
+  }
+  return details;
+}
+
 const dataStorePromise = mongoUri
   ? connectDataStore(mongoUri, process.env.MONGODB_DATABASE).catch((error) => {
       if (error.message === "DATA_PRIVACY_KEY must be configured in production.") throw error;
-      log("error", "mongodb.connection_failed");
+      log("error", "mongodb.connection_failed", sanitizedError(error));
       return null;
     })
   : Promise.resolve(null);
@@ -72,8 +80,8 @@ async function auditActivity(auditRepository, event) {
   if (!auditRepository) return;
   try {
     await auditRepository.record(event);
-  } catch {
-    log("error", "audit.write_failed");
+  } catch (error) {
+    log("error", "audit.write_failed", sanitizedError(error));
   }
 }
 
@@ -491,8 +499,9 @@ const server = createServer(async (request, response) => {
       if (ready && mongoUri) {
         try {
           await dataStore.check();
-        } catch {
+        } catch (error) {
           ready = false;
+          log("error", "mongodb.readiness_ping_failed", sanitizedError(error));
         }
       }
       return sendJson(response, ready ? 200 : 503, { status: ready ? "ok" : "unavailable" });
@@ -566,17 +575,27 @@ const server = createServer(async (request, response) => {
 server.listen(port, "127.0.0.1", () => log("info", "server.started", { port }));
 
 let shuttingDown = false;
+let shutdownDrainDeadline;
 function shutdown(signal) {
-  if (shuttingDown) return;
+  if (shuttingDown) {
+    process.exit(1);
+  }
   shuttingDown = true;
   log("info", "server.shutdown_started", { signal });
+  shutdownDrainDeadline = setTimeout(() => {
+    log("error", "server.shutdown_failed", { signal, reason: "drain_deadline" });
+    process.exit(1);
+  }, 10_000);
+  shutdownDrainDeadline.unref();
   server.close(async () => {
+    clearTimeout(shutdownDrainDeadline);
+    shutdownDrainDeadline = undefined;
     try {
       const dataStore = await dataStorePromise.catch(() => null);
       await dataStore?.close();
       log("info", "server.shutdown_complete", { signal });
-    } catch {
-      log("error", "server.shutdown_failed", { signal });
+    } catch (error) {
+      log("error", "server.shutdown_failed", { signal, ...sanitizedError(error) });
       process.exitCode = 1;
     }
   });

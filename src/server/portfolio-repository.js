@@ -229,13 +229,21 @@ export async function connectDataStore(uri, databaseName = "opentrading", Client
   const auth = new AuthStore(database.collection("authStates"), database.collection("sessions"), privacyKey);
   const audit = new AuditRepository(database.collection("auditEvents"), Number(process.env.AUDIT_RETENTION_DAYS || 365), privacyKey);
   const bank = new BankConnectionRepository(database.collection("bankConnections"), privacyKey);
-  await Promise.all([portfolio.initialize(), auth.initialize(), audit.initialize(), bank.initialize()]);
+  try {
+    await Promise.all([portfolio.initialize(), auth.initialize(), audit.initialize(), bank.initialize()]);
+  } catch (error) {
+    await client.close();
+    throw error;
+  }
   return {
     portfolio,
     auth,
     audit,
     bank,
-    check: () => database.command({ ping: 1, maxTimeMS: 5_000 }),
+    check: () => database.command(
+      { ping: 1, maxTimeMS: 5_000 },
+      { signal: AbortSignal.timeout(5_000) }
+    ),
     close: () => client.close()
   };
 }
