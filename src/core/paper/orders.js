@@ -63,7 +63,8 @@ function orderProblem(account, order, ctx) {
   const problem = triggerProblem(order, instrument.price);
   if (problem) return problem;
   const entryPrice = order.type === "limit" ? order.triggerPrice : instrument.price;
-  const exitProblem = attachedExitProblem(order, entryPrice);
+  const exitProblem = attachedExitProblem(order, entryPrice)
+    || attachedExitProblem({ ...order, takeProfit: null }, Math.min(entryPrice, instrument.price));
   if (exitProblem) return exitProblem;
   const expiryNow = sourceTime(ctx, priceSource(instrument));
   if (order.expiresAt !== null && !(order.expiresAt > expiryNow)) return "Choose an expiry date that is not in the past.";
