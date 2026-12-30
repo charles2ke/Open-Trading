@@ -97,9 +97,11 @@ function simulate(bars, options) {
     } else if (signal === "sell" && entry) {
       const price = bar.open * (1 - options.slippagePercent / 100);
       const fee = options.commission + price * entry.quantity * options.feePercent / 100;
-      cash += price * entry.quantity - fee;
-      trades.push(closeTrade(entry, bar, price, fee, false));
-      entry = null;
+      if (cash + price * entry.quantity >= fee) {
+        cash += price * entry.quantity - fee;
+        trades.push(closeTrade(entry, bar, price, fee, false));
+        entry = null;
+      }
     }
     equity.push(cash + (entry ? entry.quantity * bar.close : 0));
     signal = signalFor(options, closes.slice(0, index + 1));
