@@ -1,5 +1,7 @@
 # OpenTrading
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-charles2ke-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/charles2ke)
+
 A fast, secure, installable paper-trading experience for global stock exchanges and cryptocurrencies.
 
 **Live site:** <https://charles2ke.github.io/OpenTrading/>
