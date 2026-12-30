@@ -1,4 +1,5 @@
 import { executeOrder, getInstrument, marketInstruments, STARTING_CASH, summarizePortfolio } from "../trading.js";
+import { taxLots } from "./lots.js";
 import { priceSource } from "./market.js";
 
 export const NO_COSTS = Object.freeze({ commission: 0, feePercent: 0, slippagePercent: 0 });
@@ -38,12 +39,23 @@ function addAdjustment(account, side, symbol, quantity, price, at) {
   account.journal.push({ id: nextId(account, "entry"), kind: "adjustment", at, symbol, side, quantity, price, note: "" });
 }
 
+function rebaseLots(account, symbol, quantity, price, at) {
+  if (quantity > 0) addAdjustment(account, "sell", symbol, quantity, price, at);
+  if (quantity > 0) addAdjustment(account, "buy", symbol, quantity, price, at);
+}
+
+function openBasis(account, symbol) {
+  return taxLots(account.journal).open
+    .filter((lot) => lot.symbol === symbol)
+    .reduce((sum, lot) => sum + lot.quantity * lot.unitCost, 0);
+}
+
 // Holdings that predate the journal are opened at their recorded average price with an unknown purchase date.
 export function createAccount({ id, name, startingCash = STARTING_CASH, costs = NO_COSTS, portfolio, at }) {
   const holdings = portfolio ?? { cash: startingCash, positions: {} };
   const account = {
     id, name, costs: { ...costs }, portfolio: holdings, startingValue: holdings.cash, netFlows: 0, sequence: 0,
-    orders: [], plans: [], journal: [], equity: [], benchmark: null
+    orders: [], plans: [], journal: [], equity: [], benchmark: null, sourceHistory: [], equityHistoryAvailable: true
   };
   for (const [symbol, position] of Object.entries(holdings.positions)) {
     account.startingValue += position.quantity * position.averagePrice;
@@ -66,14 +78,44 @@ export function cancelOrphanedExits(account, at) {
 // Adopts a portfolio changed outside the journal (bank transfer, another device) without counting it as trading profit.
 export function syncPortfolio(account, portfolio, at) {
   const current = account.portfolio.positions;
-  account.netFlows += portfolio.cash - account.portfolio.cash;
+  const cashChange = portfolio.cash - account.portfolio.cash;
+  let externalFlow = portfolio.cash - account.portfolio.cash;
+  let changed = cashChange !== 0;
   for (const symbol of new Set([...Object.keys(current), ...Object.keys(portfolio.positions)])) {
     const change = Number(((portfolio.positions[symbol]?.quantity ?? 0) - (current[symbol]?.quantity ?? 0)).toFixed(8));
-    if (change === 0) continue;
-    const price = (change > 0 ? portfolio : account.portfolio).positions[symbol].averagePrice;
-    account.netFlows += change * price;
-    addAdjustment(account, change > 0 ? "buy" : "sell", symbol, Math.abs(change), price, at);
+    const oldPosition = current[symbol];
+    const newPosition = portfolio.positions[symbol];
+    const instrument = getInstrument(symbol);
+    if (change !== 0) {
+      changed = true;
+      externalFlow += change * instrument.price;
+    }
+
+    if (change > 0) {
+      const basisChange = (newPosition.quantity * newPosition.averagePrice) -
+        (oldPosition?.quantity ?? 0) * (oldPosition?.averagePrice ?? 0);
+      const addedBasis = basisChange / change;
+      if (addedBasis > 0 && Number.isFinite(addedBasis)) {
+        addAdjustment(account, "buy", symbol, change, addedBasis, at);
+      } else {
+        if (oldPosition) addAdjustment(account, "sell", symbol, oldPosition.quantity, oldPosition.averagePrice, at);
+        addAdjustment(account, "buy", symbol, newPosition.quantity, newPosition.averagePrice, at);
+      }
+    } else if (change < 0) {
+      addAdjustment(account, "sell", symbol, -change, oldPosition.averagePrice, at);
+      if (newPosition) {
+        const basis = openBasis(account, symbol);
+        const targetBasis = newPosition.quantity * newPosition.averagePrice;
+        if (Math.abs(basis - targetBasis) > 0.00000001) {
+          rebaseLots(account, symbol, newPosition.quantity, newPosition.averagePrice, at);
+        }
+      }
+    } else if (oldPosition && newPosition && oldPosition.averagePrice !== newPosition.averagePrice) {
+      rebaseLots(account, symbol, newPosition.quantity, newPosition.averagePrice, at);
+    }
   }
+  if (changed) account.equityHistoryAvailable = false;
+  account.netFlows += externalFlow;
   account.portfolio = portfolio;
   cancelOrphanedExits(account, at);
 }
@@ -94,6 +136,8 @@ export function fillOrder(account, order, ctx) {
   if (error) return { error };
   const at = new Date(ctx.now).toISOString();
   account.portfolio = portfolio;
+  account.sourceHistory ??= [];
+  account.sourceHistory.push(priceSource(instrument));
   account.journal.push({
     id: nextId(account, "entry"), kind: "fill", at, symbol: order.symbol, side: order.side, type: order.type,
     quantity: order.quantity, price: terms.price, fee: terms.fee, source: priceSource(instrument), note: ""
@@ -111,6 +155,13 @@ export function basketPrices(source) {
 // Keeps one valuation per day so drawdown can be measured without unbounded storage.
 export function recordEquity(account, ctx) {
   const at = new Date(ctx.now).toISOString();
+  const previous = account.equity.at(-1);
+  if (previous && Date.parse(at) < Date.parse(previous.at)) return;
+  const valuationSources = [...new Set(Object.keys(account.portfolio.positions).map((symbol) => priceSource(getInstrument(symbol))))];
+  account.sourceHistory ??= [];
+  for (const source of valuationSources) {
+    if (!account.sourceHistory.includes(source)) account.sourceHistory.push(source);
+  }
   account.benchmark ??= {
     source: ctx.source,
     at,
@@ -120,8 +171,15 @@ export function recordEquity(account, ctx) {
       ? basketPrices(ctx.source)
       : {}
   };
-  const point = { at, source: ctx.source, value: summarizePortfolio(account.portfolio).portfolioValue - account.netFlows };
-  if (account.equity.at(-1)?.at.slice(0, 10) === at.slice(0, 10)) account.equity.pop();
+  const portfolioValue = summarizePortfolio(account.portfolio).portfolioValue;
+  const point = {
+    at,
+    source: ctx.source,
+    sources: valuationSources,
+    portfolioValue,
+    value: portfolioValue - account.netFlows
+  };
+  if (previous?.at.slice(0, 10) === at.slice(0, 10) && previous.source === ctx.source) account.equity.pop();
   account.equity.push(point);
   account.equity = account.equity.slice(-MAX_EQUITY_POINTS);
 }

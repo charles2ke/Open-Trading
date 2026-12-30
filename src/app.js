@@ -29,6 +29,10 @@ let installPrompt;
 let newsRequestId = 0;
 let toastTimer;
 let searchQuery = "";
+let tradeAccountId;
+let tradePending = false;
+let tradeGeneration = 0;
+let tradeSubmitting = false;
 
 const byId = (id) => document.getElementById(id);
 const dialog = byId("trade-dialog");
@@ -222,10 +226,15 @@ function updateOrderForm() {
 }
 
 function openTrade(symbol) {
+  if (dialog.open || tradePending) return;
+  tradeGeneration += 1;
+  const account = session.account();
+  tradeAccountId = account.id;
+  byId("trade-title").textContent = `Place an order · ${account.name}`;
   if (symbol) symbolSelect.value = symbol;
   byId("trade-error").textContent = "";
   updateOrderForm();
-  if (!dialog.open) dialog.showModal();
+  dialog.showModal();
 }
 
 function openTradeFromHash() {
@@ -239,12 +248,26 @@ byId("watchlist").addEventListener("click", (event) => {
   if (row) openTrade(row.dataset.symbol);
 });
 form.addEventListener("input", updateOrderForm);
-form.addEventListener("submit", (event) => {
+form.addEventListener("submit", async (event) => {
   if (event.submitter?.value === "cancel") return;
   event.preventDefault();
+  if (tradePending) return;
+  tradePending = true;
+  if (event.submitter) event.submitter.disabled = true;
   const values = Object.fromEntries(new FormData(form));
   const order = { ...values, quantity: Number(values.quantity) };
-  const error = session.update((draft, ctx, account) => placeOrder(account, { symbol: order.symbol, side: order.side, quantity: order.quantity }, ctx));
+  const accountId = tradeAccountId;
+  let error;
+  try {
+    error = await session.update((draft, ctx, account) => account.id !== accountId
+      ? "The active portfolio changed. Close this dialog and review the order again."
+      : placeOrder(account, { symbol: order.symbol, side: order.side, quantity: order.quantity }, ctx));
+  } catch {
+    error = "Unable to place the order. Please try again.";
+  } finally {
+    tradePending = false;
+    if (event.submitter) event.submitter.disabled = false;
+  }
   if (error) {
     byId("trade-error").textContent = error;
     return;

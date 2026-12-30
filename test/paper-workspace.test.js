@@ -84,8 +84,10 @@ test("creates, selects, resets, and removes portfolios", () => {
   assert.equal(apply((draft) => setNote(draft, "entry-1", " why ")), "");
   assert.equal(findAccount(workspace).journal[0].note, "why");
   assert.match(apply((draft) => setNote(draft, "entry-9", "")), /no longer exists/);
+  const sequenceBeforeReset = findAccount(workspace).sequence;
   assert.equal(apply((draft) => resetAccount(draft, { ...settings, startingCash: 700 }, ctx)), "");
   assert.deepEqual([findAccount(workspace).portfolio.cash, findAccount(workspace).journal.length], [700, 0]);
+  assert.equal(findAccount(workspace).sequence, sequenceBeforeReset);
   assert.equal(apply(removeAccount), "");
   assert.match(apply(removeAccount), /Main portfolio cannot be deleted/);
   assert.match(apply((draft) => selectAccount(draft, "account-1")), /no longer exists/);

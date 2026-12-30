@@ -7,6 +7,7 @@ test("reports trades that reconcile with net profit and discloses its assumption
   const options = { rule: "sma", fast: 10, slow: 30, commission: 1, feePercent: 0.1, slippagePercent: 0.1 };
   const result = runBacktest("aapl", options);
   assert.equal(result.available, true);
+  assert.equal(result.currency, "USD");
   assert.deepEqual(runBacktest("AAPL", options), result);
   assert.ok(result.closedTrades > 0);
   assert.ok(Math.abs(result.trades.reduce((sum, trade) => sum + trade.profit, 0) - result.netProfit) < 1e-6);
@@ -16,6 +17,17 @@ test("reports trades that reconcile with net profit and discloses its assumption
   assert.ok(result.maxDrawdownPercent <= 0);
   assert.ok(result.limitations.some((item) => item.startsWith("Survivorship")));
   assert.ok(result.missing.includes("dividends"));
+});
+
+test("labels monetary results with the security native trading currency", () => {
+  const eur = runBacktest("SAP");
+  const gbp = runBacktest("HSBA");
+  const jpy = runBacktest("7203");
+  assert.equal(eur.currency, "EUR");
+  assert.equal(eur.assumptions.currency, "EUR");
+  assert.equal(gbp.currency, "GBP");
+  assert.equal(jpy.currency, "JPY");
+  assert.ok(eur.limitations.some((item) => item.includes("native currency")));
 });
 
 test("fills at the open after the signal, never on the signal bar", () => {

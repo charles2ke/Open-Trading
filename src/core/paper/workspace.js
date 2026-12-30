@@ -1,5 +1,5 @@
 import { loadPortfolio, savePortfolio } from "../storage.js";
-import { applyQuotes, isPortfolio } from "../trading.js";
+import { applyQuotes, getInstrument, isPortfolio } from "../trading.js";
 import { costsProblem, createAccount, parseCosts, recordEquity, startingCashProblem, syncPortfolio } from "./account.js";
 import { evaluateAlerts } from "./alerts.js";
 import { illustrativeQuotes, marketSource, marketTime, MAX_SIMULATED_DAYS } from "./market.js";
@@ -10,6 +10,7 @@ export const WORKSPACE_KEY = "opentrading.paper.v1";
 export const MAIN_ACCOUNT = "main";
 const MAX_ACCOUNTS = 10;
 const MAX_NOTE_LENGTH = 500;
+const MAX_LIVE_QUOTE_AGE_MS = 120_000;
 
 function createWorkspace(portfolio, at) {
   return {
@@ -102,7 +103,21 @@ export function evaluateWorkspace(workspace, now = Date.now()) {
   const ctx = marketContext(draft, now);
   const notices = evaluateAlerts(draft, ctx);
   for (const account of draft.accounts) {
+    const orders = account.orders;
+    const plans = account.plans;
+    const fresh = (item) => {
+      if (item.source !== "live") return true;
+      const instrument = getInstrument(item.symbol);
+      const age = now - Date.parse(instrument?.asOf);
+      return instrument?.source === "live" && age >= 0 && age <= MAX_LIVE_QUOTE_AGE_MS;
+    };
+    // Expiration does not require a current price.
+    account.orders = orders.filter((order) => fresh(order) || (order.expiresAt !== null && now > order.expiresAt));
+    account.plans = plans.filter(fresh);
+    const evaluatedOrderCount = account.orders.length;
     const filled = [...evaluateOrders(account, ctx), ...evaluatePlans(account, ctx)];
+    account.orders = [...orders, ...account.orders.slice(evaluatedOrderCount)];
+    account.plans = plans;
     notices.push(...filled.map((notice) => `${notice} (${account.name})`));
     recordEquity(account, ctx);
   }
@@ -150,6 +165,7 @@ export function resetAccount(workspace, input, ctx) {
   if (problem) return problem;
   const { id, name } = findAccount(workspace);
   const fresh = createAccount({ id, name, startingCash, costs, at: new Date(ctx.now).toISOString() });
+  fresh.sequence = findAccount(workspace).sequence;
   workspace.accounts = workspace.accounts.map((account) => account.id === id ? fresh : account);
   return "";
 }

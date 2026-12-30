@@ -16,6 +16,14 @@ const MISSING = "Unavailable";
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const preciseCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
 const quantityFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
+function nativeMoney(value, currency = "USD") {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: currency === "JPY" ? 0 : 2
+  }).format(value);
+}
 const byId = (id) => document.getElementById(id);
 let toastTimer;
 let settingsAccountId = null;
@@ -36,9 +44,9 @@ function showToast(message) {
 }
 
 // A fill or alert raised by the change is more useful than the generic confirmation, so it keeps the toast.
-function announce(message, change) {
+async function announce(message, change) {
   byId("toast").classList.remove("visible");
-  const error = change();
+  const error = await change();
   if (!error && !byId("toast").classList.contains("visible")) showToast(message());
   return error;
 }
@@ -243,7 +251,7 @@ function visibleValues(form) {
 async function submitChange(form, errorId, message, change) {
   await ready;
   const values = visibleValues(form);
-  const error = announce(() => message, () => session.update((draft, ctx, account) => change(draft, ctx, account, values)));
+  const error = await announce(() => message, () => session.update((draft, ctx, account) => change(draft, ctx, account, values)));
   byId(errorId).textContent = error;
   return !error;
 }
@@ -285,28 +293,30 @@ function renderBacktest(result) {
     return;
   }
   const { assumptions, period, source } = result;
+  const currency = result.currency ?? assumptions.currency ?? "USD";
+  const native = (value) => nativeMoney(value, currency);
   byId("backtest-result").innerHTML = `
     ${table(`${result.symbol}: ${result.rule}`, ["Measure", "Value"], [
-      ["Net profit", money(result.netProfit)],
+      ["Net profit", native(result.netProfit)],
       ["Return", percent(result.returnPercent)],
       ["Buy and hold over the same period", percent(result.buyAndHoldReturnPercent)],
       ["Largest drawdown", percent(result.maxDrawdownPercent)],
       ["Winning trades", result.winRatePercent === null ? MISSING : `${percent(result.winRatePercent)} of ${result.closedTrades}`],
-      ["Average profit per closed trade", money(result.averageProfit)],
-      ["Fees paid", money(result.fees)]
+      ["Average profit per closed trade", native(result.averageProfit)],
+      ["Fees paid", native(result.fees)]
     ])}
     ${table("Data and assumptions", ["Item", "Detail"], [
       ["Data source", `${source.provider} (${source.source}), as of ${day(source.asOf)}`],
       ["Period", `${period.start} to ${period.end}, ${period.bars} trading days`],
-      ["Starting cash", money(assumptions.startingCash)],
-      ["Costs", `${money(assumptions.commission)} per order, ${assumptions.feePercent}% fee, ${assumptions.slippagePercent}% slippage`],
+      ["Starting cash", native(assumptions.startingCash)],
+      ["Costs", `${native(assumptions.commission)} per order, ${assumptions.feePercent}% fee, ${assumptions.slippagePercent}% slippage`],
       ["Missing", result.missing.join(", ")]
     ])}
     <ul class="research-narrative">${result.limitations.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
     <h3>Trade by trade</h3>
     <div class="table-wrap">${table("Trades", ["Bought", "Price", "Sold", "Price", "Shares", "Fees", "Profit", "Return"], result.trades.map((trade) => [
-      trade.entryDate, money(trade.entryPrice), trade.open ? "Still open" : trade.exitDate, money(trade.exitPrice), trade.quantity,
-      money(trade.fees), money(trade.profit), percent(trade.returnPercent)
+      trade.entryDate, native(trade.entryPrice), trade.open ? "Still open" : trade.exitDate, native(trade.exitPrice), trade.quantity,
+      native(trade.fees), native(trade.profit), percent(trade.returnPercent)
     ]), "This rule made no trades in this period.")}</div>`;
 }
 
@@ -342,10 +352,10 @@ document.querySelector(".content").addEventListener("click", async (event) => {
     const change = (id) => (draft, ctx, account) => action === "remove-alert" || account.id === accountId
       ? makeChange(id)(draft, ctx, account)
       : "The active portfolio changed. Try again.";
-    showToast(session.update(change(id)) || message);
+    showToast(await session.update(change(id)) || message);
   } else if (advance) {
     await ready;
-    const error = announce(() => `Moved to simulated day ${session.day()}`, () => session.advance(Number(advance)));
+    const error = await announce(() => `Moved to simulated day ${session.day()}`, () => session.advance(Number(advance)));
     if (error) showToast(error);
   } else if (exportName) {
     const { journal } = session.account();
@@ -356,7 +366,7 @@ document.querySelector(".content").addEventListener("click", async (event) => {
   }
 });
 
-byId("journal").addEventListener("change", (event) => {
+byId("journal").addEventListener("change", async (event) => {
   const { note } = event.target.dataset;
   if (note) {
     if (event.target.dataset.stale === "true" || event.target.dataset.account !== session.account().id) {
@@ -364,15 +374,15 @@ byId("journal").addEventListener("change", (event) => {
       return;
     }
     const accountId = event.target.dataset.account;
-    showToast(session.update((draft, ctx, account) => account.id === accountId
+    showToast(await session.update((draft, ctx, account) => account.id === accountId
       ? setNote(draft, note, event.target.value)
       : "Active portfolio changed; note not saved") || "Note saved");
   }
 });
 
-byId("account-select").addEventListener("change", (event) => {
+byId("account-select").addEventListener("change", async (event) => {
   const { value } = event.target;
-  showToast(session.update((draft) => selectAccount(draft, value)) || `Using ${session.account().name}`);
+  showToast(await session.update((draft) => selectAccount(draft, value)) || `Using ${session.account().name}`);
   fillSettings();
 });
 
@@ -400,7 +410,7 @@ onSubmit("settings-form", async (form, submitter) => {
 byId("delete-account").addEventListener("click", async () => {
   const { id, name } = session.account();
   if (!await confirmAction(`Delete ${name}?`, "This portfolio and its journal will be erased. This cannot be undone.", "Delete portfolio")) return;
-  showToast(session.update((draft, ctx, account) => account.id === id ? removeAccount(draft) : "The active portfolio changed. Try again.") || "Portfolio deleted");
+  showToast(await session.update((draft, ctx, account) => account.id === id ? removeAccount(draft) : "The active portfolio changed. Try again.") || "Portfolio deleted");
   fillSettings();
 });
 

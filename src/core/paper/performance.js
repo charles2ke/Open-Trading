@@ -2,7 +2,7 @@ import { maxDrawdown, mean, winRate } from "../research/stats.js";
 import { summarizePortfolio } from "../trading.js";
 import { basketPrices } from "./account.js";
 import { taxLots } from "./lots.js";
-import { marketSource } from "./market.js";
+import { marketSource, priceSource } from "./market.js";
 
 function total(values) {
   return values.reduce((sum, value) => sum + value, 0);
@@ -13,8 +13,9 @@ function percent(value) {
 }
 
 // Comparing an illustrative starting price with a live one would invent a return, so a mixed history has no benchmark.
-function benchmarkReturn({ benchmark, equity }, source) {
-  if (!benchmark || benchmark.source !== source || equity.some((point) => point.source !== source)) return null;
+function benchmarkReturn({ benchmark, equity }, source, sources) {
+  if (!benchmark || benchmark.source !== source || equity.some((point) => point.source !== source) ||
+      [...sources].some((historicalSource) => historicalSource !== source)) return null;
   const prices = basketPrices(source);
   const constituents = Object.entries(benchmark.prices);
   if (constituents.some(([symbol]) => !prices[symbol])) return null;
@@ -33,18 +34,28 @@ export function accountPerformance(account) {
   const gains = [...sales.values()];
   const value = summary.portfolioValue - account.netFlows;
   const symbols = [...new Set([...lots.open, ...lots.realized].map((row) => row.symbol))];
+  const sources = new Set([
+    ...(account.sourceHistory ?? []),
+    ...account.journal.filter((entry) => entry.kind === "fill" && entry.source).map((entry) => entry.source),
+    ...account.equity.flatMap((point) => point.sources ?? []),
+    ...summary.positions.map(priceSource)
+  ]);
+  const historyAvailable = account.equityHistoryAvailable !== false &&
+    account.equity.every((point) => Number.isFinite(point.portfolioValue));
   return {
     portfolioValue: summary.portfolioValue,
     netProfit: value - account.startingValue,
     returnPercent: account.startingValue > 0 ? ((value - account.startingValue) / account.startingValue) * 100 : null,
-    maxDrawdownPercent: percent(account.startingValue <= 0 ? null : maxDrawdown([account.startingValue, ...account.equity.map((point) => point.value), value])),
+    maxDrawdownPercent: percent(!historyAvailable || account.startingValue <= 0
+      ? null
+      : maxDrawdown([account.startingValue, ...account.equity.map((point) => point.value), value])),
     winRatePercent: percent(winRate(gains)),
     closedTrades: gains.length,
     averageWin: mean(gains.filter((gain) => gain > 0)),
     averageLoss: mean(gains.filter((gain) => gain <= 0)),
     fees: total(account.journal.map((entry) => entry.fee ?? 0)),
-    mixedSources: account.equity.some((point) => point.source !== source),
-    benchmarkReturnPercent: benchmarkReturn(account, source),
+    mixedSources: sources.size > 1,
+    benchmarkReturnPercent: benchmarkReturn(account, source, sources),
     bySymbol: symbols.map((symbol) => {
       const realized = total(lots.realized.filter((row) => row.symbol === symbol).map((row) => row.gain ?? 0));
       const cost = total(lots.open.filter((lot) => lot.symbol === symbol).map((lot) => lot.unitCost * lot.quantity));

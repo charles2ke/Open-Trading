@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { createAccount, costsProblem, fillTerms, parseCosts, recordEquity, startingCashProblem, syncPortfolio } from "../src/core/paper/account.js";
 import { cancelOrder, evaluateOrders, placeOrder, triggerPriceOf } from "../src/core/paper/orders.js";
-import { applyQuotes, executeOrder, resetQuotes, validateOrder } from "../src/core/trading.js";
+import { applyQuotes, executeOrder, getInstrument, resetQuotes, validateOrder } from "../src/core/trading.js";
 
 const NOW = Date.parse("2026-03-02T12:00:00.000Z");
 const ctx = { now: NOW, source: "illustrative" };
@@ -192,7 +192,7 @@ test("outside changes are adopted as flows, not profit", () => {
   syncPortfolio(value, structuredClone(value.portfolio), AT);
   assert.equal(value.netFlows, 0);
   syncPortfolio(value, { cash: 8_500, positions: { MSFT: { quantity: 2, averagePrice: 50 } } }, AT);
-  assert.equal(value.netFlows, -500 - 1_000 + 100);
+  assert.equal(value.netFlows, -500 - 10 * getInstrument("AAPL").price + 2 * getInstrument("MSFT").price);
   assert.equal(value.orders[0].status, "cancelled");
   assert.deepEqual(value.journal.slice(-2).map((entry) => [entry.kind, entry.side, entry.symbol]), [["adjustment", "sell", "AAPL"], ["adjustment", "buy", "MSFT"]]);
 });

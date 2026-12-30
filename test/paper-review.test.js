@@ -62,6 +62,37 @@ test("holdings removed outside the journal use up lots without a realized gain",
   assert.deepEqual(taxLots(value.journal), { open: [], realized: [] });
 });
 
+test("external snapshots update aggregate basis separately from market-valued flows", () => {
+  const value = account({ cash: 0, positions: { AAPL: { quantity: 10, averagePrice: 100 } } });
+  const snapshot = (quantity, averagePrice) => ({
+    cash: value.portfolio.cash,
+    positions: { AAPL: { quantity, averagePrice } }
+  });
+
+  syncPortfolio(value, snapshot(20, 150), new Date(NOW).toISOString());
+  let open = taxLots(value.journal).open;
+  assert.equal(open.reduce((sum, lot) => sum + lot.quantity, 0), 20);
+  assert.ok(Math.abs(open.reduce((sum, lot) => sum + lot.quantity * lot.unitCost, 0) - 3_000) < 1e-8);
+  assert.equal(value.netFlows, 10 * 232.14);
+
+  const previousFlow = value.netFlows;
+  syncPortfolio(value, snapshot(20, 160), new Date(NOW).toISOString());
+  open = taxLots(value.journal).open;
+  assert.ok(Math.abs(open.reduce((sum, lot) => sum + lot.quantity * lot.unitCost, 0) - 3_200) < 1e-8);
+  assert.equal(value.netFlows, previousFlow);
+
+  syncPortfolio(value, snapshot(10, 160), new Date(NOW).toISOString());
+  open = taxLots(value.journal).open;
+  assert.equal(open.reduce((sum, lot) => sum + lot.quantity, 0), 10);
+  assert.ok(Math.abs(open.reduce((sum, lot) => sum + lot.quantity * lot.unitCost, 0) - 1_600) < 1e-8);
+
+  const lowerBasis = account({ cash: 0, positions: { AAPL: { quantity: 10, averagePrice: 200 } } });
+  syncPortfolio(lowerBasis, { cash: 0, positions: { AAPL: { quantity: 20, averagePrice: 100 } } }, new Date(NOW).toISOString());
+  open = taxLots(lowerBasis.journal).open;
+  assert.equal(open.reduce((sum, lot) => sum + lot.quantity, 0), 20);
+  assert.ok(Math.abs(open.reduce((sum, lot) => sum + lot.quantity * lot.unitCost, 0) - 2_000) < 1e-8);
+});
+
 test("journal export neutralizes spreadsheet formulas", () => {
   const value = account();
   trade(value, "buy", 1, 100, 0);
@@ -85,7 +116,7 @@ test("performance separates trading results from outside flows", () => {
   assert.ok(Math.abs(result.averageLoss + 41.2) < 1e-9);
   assert.equal(result.fees, 3);
   assert.ok(Math.abs(result.netProfit - (100 - 40 - 60 - 3)) < 1e-9);
-  assert.ok(result.maxDrawdownPercent < 0);
+  assert.equal(result.maxDrawdownPercent, null);
   assert.ok(Math.abs(result.bySymbol[0].total - result.netProfit) < 1e-9);
   assert.equal(result.mixedSources, false);
   assert.notEqual(result.benchmarkReturnPercent, null);
@@ -111,7 +142,50 @@ test("performance leaves out figures that cannot be measured", () => {
     { symbol: "AAPL", price: 200, previousClose: 200, asOf: new Date(NOW).toISOString() },
     { symbol: "MSFT", price: 150, previousClose: 150, asOf: new Date(NOW).toISOString() }
   ], "live");
-  assert.equal(accountPerformance(value).benchmarkReturnPercent, 75);
+  assert.equal(accountPerformance(value).benchmarkReturnPercent, null);
+
+  const liveOnly = account();
+  liveOnly.equityHistoryAvailable = true;
+  liveOnly.sourceHistory.push("live");
+  recordEquity(liveOnly, context(1, "live"));
+  liveOnly.benchmark = { source: "live", prices: { AAPL: 100, MSFT: 100 } };
+  liveOnly.benchmark.prices = {};
+  assert.equal(accountPerformance(liveOnly).benchmarkReturnPercent, null);
+  liveOnly.benchmark.prices = { AAPL: 100, MSFT: 100 };
+  liveOnly.benchmark.prices.MISSING = 50;
+  assert.equal(accountPerformance(liveOnly).benchmarkReturnPercent, null);
+  delete liveOnly.benchmark.prices.MISSING;
+  assert.equal(accountPerformance(liveOnly).benchmarkReturnPercent, 75);
+});
+
+test("mixed holding sources persist across same-day equity replacement", () => {
+  const value = account({ cash: 5_000, positions: { AAPL: { quantity: 1, averagePrice: 100 } } });
+  applyQuotes([{ symbol: "AAPL", price: 200, previousClose: 200, asOf: new Date(NOW).toISOString() }], "live");
+  recordEquity(value, context(1, "live"));
+  resetQuotes();
+  placeOrder(value, { symbol: "BTC", side: "buy", quantity: 0.00001 }, context(1, "illustrative"));
+  recordEquity(value, context(1, "illustrative"));
+
+  const result = accountPerformance(value);
+  assert.equal(result.mixedSources, true);
+  assert.equal(result.benchmarkReturnPercent, null);
+  assert.equal(value.equity.length, 2);
+  assert.deepEqual(new Set(value.sourceHistory), new Set(["live", "illustrative"]));
+});
+
+test("equity history ignores out-of-order valuations", () => {
+  const value = account();
+  recordEquity(value, context(10, "illustrative"));
+  recordEquity(value, context(5, "illustrative"));
+  assert.equal(value.equity.length, 1);
+  assert.equal(value.equity[0].at, new Date(NOW + 10 * DAY).toISOString());
+});
+
+test("legacy equity snapshots do not produce an unsupported drawdown", () => {
+  const value = account();
+  delete value.sourceHistory;
+  value.equity.push({ at: new Date(NOW).toISOString(), source: "illustrative", value: -2_000 });
+  assert.equal(accountPerformance(value).maxDrawdownPercent, null);
 });
 
 test("attribution ranks symbols and counts unmatched or closed ones", () => {

@@ -10,7 +10,7 @@ export const BACKTEST_RULES = Object.freeze({
 export const BACKTEST_LIMITATIONS = Object.freeze([
   "Prices come from the bundled illustrative dataset. They are generated for practice and are not real market history.",
   "Survivorship: only securities listed in the dataset today are available, so companies that failed or were delisted are missing and results may look better than they would have been.",
-  "Dividends, taxes, borrowing costs, and currency conversion are not included.",
+  "Monetary amounts are reported in the security's trading currency (native currency); dividends, taxes, borrowing costs, and FX gains or losses are not included.",
   "Signals use each day's close and fill at the next day's open. A position still open at the end is valued at the last close.",
   "Past or simulated results do not predict future returns. This is not investment advice."
 ]);
@@ -39,9 +39,9 @@ function ruleProblem(options) {
 function optionsProblem(options) {
   if (!Object.hasOwn(BACKTEST_RULES, options.rule)) return "Choose a supported rule.";
   if (!whole(options.bars, 60, 1_260)) return "The period must be 60 to 1,260 trading days.";
-  if (!between(options.startingCash, 100, 100_000_000)) return "Starting cash must be between $100 and $100,000,000.";
+  if (!between(options.startingCash, 100, 100_000_000)) return "Starting cash must be between 100 and 100,000,000 in the security's trading currency.";
   if (!between(options.commission, 0, 1_000) || !between(options.feePercent, 0, 10) || !between(options.slippagePercent, 0, 10)) {
-    return "Commission must be $0 to $1,000; fee and slippage must be 0% to 10%.";
+    return "Commission must be 0 to 1,000 in the security's trading currency; fee and slippage must be 0% to 10%.";
   }
   const warmUp = options.rule === "sma" ? options.slow : options.period + 1;
   return ruleProblem(options) || (options.bars > warmUp ? "" : "The period is too short for this rule.");
@@ -131,10 +131,11 @@ export function runBacktest(symbol, input = {}) {
   return {
     available: true,
     symbol: security.symbol,
+    currency: security.currency,
     rule: BACKTEST_RULES[options.rule],
     source: { provider: DATA_PROVIDER, source: DATA_SOURCE, asOf: DATA_AS_OF },
     period: { start: bars[0].date, end: bars.at(-1).date, bars: bars.length },
-    assumptions: options,
+    assumptions: { ...options, currency: security.currency },
     netProfit,
     returnPercent: (netProfit / options.startingCash) * 100,
     buyAndHoldReturnPercent: buyAndHoldReturn(bars, options),
