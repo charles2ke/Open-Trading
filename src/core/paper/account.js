@@ -111,7 +111,15 @@ export function basketPrices(source) {
 // Keeps one valuation per day so drawdown can be measured without unbounded storage.
 export function recordEquity(account, ctx) {
   const at = new Date(ctx.now).toISOString();
-  account.benchmark ??= { source: ctx.source, at, prices: basketPrices(ctx.source) };
+  account.benchmark ??= {
+    source: ctx.source,
+    at,
+    prices: marketInstruments()
+      .filter((instrument) => instrument.assetClass === "stock")
+      .every((instrument) => priceSource(instrument) === ctx.source)
+      ? basketPrices(ctx.source)
+      : {}
+  };
   const point = { at, source: ctx.source, value: summarizePortfolio(account.portfolio).portfolioValue - account.netFlows };
   if (account.equity.at(-1)?.at.slice(0, 10) === at.slice(0, 10)) account.equity.pop();
   account.equity.push(point);
