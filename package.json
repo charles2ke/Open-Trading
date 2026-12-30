@@ -23,20 +23,37 @@
   "keywords": [],
   "author": "",
   "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.24.0"
+  },
   "devDependencies": {
-    "@playwright/test": "^1.62.1",
-    "@vitejs/plugin-react": "^6.1.0",
-    "electron": "^44.0.0",
-    "electron-builder": "^26.15.3",
-    "vite": "^8.3.5"
+    "@playwright/test": "1.66.1",
+    "@vitejs/plugin-react": "6.4.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.1",
+    "vite": "8.4.6"
   },
   "dependencies": {
-    "mongodb": "^7.6.0",
-    "openid-client": "^6.8.7",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "mongodb": "8.0.0",
+    "openid-client": "6.9.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "overrides": {
-    "tar": "^8.1.0"
+    "minimatch": "11.0.28",
+    "@electron/asar@3.4.1": {
+      "minimatch": "3.1.5"
+    },
+    "dir-compare@4.2.0": {
+      "minimatch": "3.1.5"
+    },
+    "glob@7": {
+      "minimatch": "3.1.5"
+    },
+    "filelist@1.0.6": {
+      "minimatch": "5.1.9"
+    },
+    "semver": "7.8.6",
+    "tar": "8.2.2"
   }
 }

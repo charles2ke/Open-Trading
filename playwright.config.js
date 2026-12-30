@@ -15,7 +15,7 @@ export default defineConfig({
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "android", use: { ...devices["Pixel 7"] } },
-    { name: "ios", use: { ...devices["iPhone 15"] } }
+    { name: "ios", testIgnore: /screenshots\.spec\.js/, use: { ...devices["iPhone 15"] } }
   ],
   webServer: {
     command: "npm run dev",

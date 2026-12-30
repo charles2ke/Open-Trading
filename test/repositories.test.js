@@ -195,18 +195,28 @@ test("connects one MongoDB client for all repositories", async () => {
   const previousNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = "test";
   const collections = new Map();
+  let closed = false;
   class FakeClient {
     constructor(uri, options) {
       assert.equal(uri, "mongodb://example");
       assert.equal(options.maxPoolSize, 10);
+      assert.equal(options.serverSelectionTimeoutMS, 5_000);
     }
     async connect() {}
+    async close() {
+      closed = true;
+    }
     db(name) {
       assert.equal(name, "database");
       return {
         collection: (collectionName) => {
           if (!collections.has(collectionName)) collections.set(collectionName, collection());
           return collections.get(collectionName);
+        },
+        command: async (command, options) => {
+          assert.deepEqual(command, { ping: 1, maxTimeMS: 5_000 });
+          assert.ok(options.signal instanceof AbortSignal);
+          return { ok: 1 };
         }
       };
     }
@@ -218,6 +228,9 @@ test("connects one MongoDB client for all repositories", async () => {
     assert.ok(stores.audit instanceof AuditRepository);
     assert.ok(stores.bank instanceof BankConnectionRepository);
     assert.deepEqual([...collections.keys()], ["portfolios", "authStates", "sessions", "auditEvents", "bankConnections"]);
+    assert.deepEqual(await stores.check(), { ok: 1 });
+    await stores.close();
+    assert.equal(closed, true);
   } finally {
     process.env.NODE_ENV = previousNodeEnv;
   }
@@ -293,6 +306,39 @@ test("connectDataStore refuses to start in production without a privacy key", as
   }
 });
 
+test("connectDataStore closes the client when index initialization fails", async () => {
+  const previousPrivacyKey = process.env.DATA_PRIVACY_KEY;
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.DATA_PRIVACY_KEY = "test-key";
+  process.env.NODE_ENV = "test";
+  let closed = false;
+  class FakeClient {
+    async connect() {}
+    async close() {
+      closed = true;
+    }
+    db() {
+      return {
+        collection: (name) => collection({
+          createIndex: name === "portfolios"
+            ? async () => { throw new Error("createIndex unauthorized"); }
+            : async () => "index"
+        })
+      };
+    }
+  }
+  try {
+    await assert.rejects(
+      connectDataStore("mongodb://example", "database", FakeClient),
+      /createIndex unauthorized/
+    );
+    assert.equal(closed, true);
+  } finally {
+    process.env.DATA_PRIVACY_KEY = previousPrivacyKey;
+    process.env.NODE_ENV = previousNodeEnv;
+  }
+});
+
 test("bank connection repository stores only pseudonymous connection references", async () => {
   const calls = [];
   let listQuery;
@@ -339,4 +385,39 @@ test("audit metadata redacts bank identifiers", () => {
     bic: "[REDACTED]",
     scheme: "SEPA"
   });
+});
+
+test("connectDataStore waits for every initializer before closing the client", async () => {
+  const previousPrivacyKey = process.env.DATA_PRIVACY_KEY;
+  process.env.DATA_PRIVACY_KEY = "test-key";
+  const events = [];
+  class FakeClient {
+    async connect() {}
+    async close() {
+      events.push("closed");
+    }
+    db() {
+      return {
+        collection: (name) => collection({
+          createIndex: name === "portfolios"
+            ? async () => { throw new Error("createIndex unauthorized"); }
+            : async () => {
+              await new Promise((resolve) => setImmediate(resolve));
+              events.push(name);
+              throw new Error("later failure");
+            }
+        })
+      };
+    }
+  }
+  try {
+    await assert.rejects(
+      connectDataStore("mongodb://example", "database", FakeClient),
+      /createIndex unauthorized/
+    );
+    assert.equal(events.at(-1), "closed");
+    assert.ok(events.includes("bankConnections"));
+  } finally {
+    process.env.DATA_PRIVACY_KEY = previousPrivacyKey;
+  }
 });

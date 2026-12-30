@@ -11,6 +11,7 @@ A fast, secure, installable paper-trading experience for global stock exchanges 
 New to investing? Read the [beginner's investor concepts guide](docs/investor-concepts.md) for plain-language explanations and examples of stocks, cryptocurrencies, short selling, calls, puts, and more. The same guide is available on the website on its own **Learn** page.
 
 See the [architecture documentation](docs/architecture.md) for the client, server, data, authentication, and deployment design.
+See the [production readiness checklist](docs/production-readiness.md) for CI, security, release, observability, and deployment boundaries.
 
 ## Contents
 
@@ -59,7 +60,7 @@ The Progressive Web App uses one reviewed codebase across all platforms, works o
 
 ## Quick start
 
-Requires Node.js 22 or newer.
+Requires Node.js 22.24.0 or newer.
 
 ```bash
 npm ci
@@ -363,7 +364,7 @@ Latest merged pull request: #65
 
 ## Security
 
-Please report vulnerabilities privately through GitHub Security Advisories. Never include credentials or real financial information in issues.
+Please report vulnerabilities privately through [GitHub Security Advisories](https://github.com/charles2ke/Open-Trading/security/advisories/new). Never include credentials or real financial information in issues. See [SECURITY.md](SECURITY.md) for supported versions and response expectations.
 
 ## Privacy and terms
 

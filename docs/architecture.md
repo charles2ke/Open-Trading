@@ -48,6 +48,7 @@ The client starts with a local portfolio. When remote persistence is available, 
 
 | Route | Purpose |
 | --- | --- |
+| `GET /healthz` | Reports server readiness; returns `503` when configured MongoDB is unavailable. |
 | `GET /api/portfolio` | Returns the current portfolio, or `404` when none exists. |
 | `PUT /api/portfolio` | Validates and saves a portfolio. |
 | `GET /api/audit` | Returns the signed-in user's own audit events, newest first, capped by `limit` (default 200, maximum 1000). Returns `401` when signed out and `503` without a database. |
@@ -140,6 +141,8 @@ State-changing `/api/*` and `/auth/*` requests (anything other than `GET`, `HEAD
 ## Build and deployment
 
 Vite builds the browser assets into `dist/`. `npm run dev` first builds those assets and then starts the Node server on `127.0.0.1:4173`. GitHub Pages deployment publishes the static build for the PWA; a deployment that needs remote portfolios or sign-in must also run the Node server with MongoDB and the relevant OIDC configuration.
+
+The server writes lifecycle, database connection, and audit-write events as structured JSON without including error details that could expose provider credentials. `GET /healthz` is suitable for a readiness probe; it returns `503` while MongoDB initialization is pending or unavailable and checks the live connection after initialization. HTTP request reception has a 15-second timeout checked every second, and provider calls time out after 10 seconds. For MongoDB, server selection times out after 5 seconds and the readiness ping is aborted after 5 seconds (with a matching server-side `maxTimeMS`). Other database reads and writes, connection pool checkout, and index creation have no client-side deadline (the pinned driver ignores `timeoutMS`), so a transfer can remain unfinished while saving after the provider has accepted the payment. On `SIGINT` or `SIGTERM`, the server stops accepting new connections, waits for active handlers even if clients disconnect, and closes MongoDB. `SERVER_SHUTDOWN_TIMEOUT_MS` controls the hard shutdown deadline (90,000–600,000 milliseconds; default 120,000); invalid values generate a warning. A forced shutdown can interrupt an in-flight transfer, so operators must reconcile uncertain payment outcomes before retrying and configure the hosting platform's grace period accordingly.
 
 ## Desktop apps
 

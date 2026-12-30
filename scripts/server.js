@@ -12,9 +12,11 @@ import { AuthService, providerSettings, sessionCookie } from "../src/server/auth
 import { createBankService } from "../src/server/bank-service.js";
 import { brokerOrderSettings, canPlaceBrokerOrders, createBrokerService } from "../src/server/broker-service.js";
 import { createFxService } from "../src/server/fx-service.js";
+import { createHealthCheck } from "../src/server/healthcheck.js";
 import { createMarketDataService } from "../src/server/market-data-service.js";
 import { createNewsService } from "../src/server/news-service.js";
 import { connectDataStore } from "../src/server/portfolio-repository.js";
+import { createRequestTracker } from "../src/server/request-tracker.js";
 import { createSecuritiesCache } from "../src/server/securities-cache.js";
 import { brokerOrderLimiters, ConfirmationStore, isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
 
@@ -22,10 +24,31 @@ const root = process.env.SERVE_DIR || process.cwd();
 const port = Number(process.env.PORT || 4173);
 const types = { ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const mongoUri = process.env.MONGODB_URI;
+
+let dataStoreInitializationComplete = !mongoUri;
+function log(level, event, details = {}) {
+  const record = JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...details });
+  (level === "error" ? console.error : console.log)(record);
+}
+
+function sanitizedError(error) {
+  const details = { errorName: typeof error?.name === "string" ? error.name.slice(0, 128) : "Error" };
+  if (typeof error?.code === "string" || typeof error?.code === "number") {
+    details.errorCode = String(error.code).slice(0, 128);
+  }
+  return details;
+}
+
 const dataStorePromise = mongoUri
-  ? connectDataStore(mongoUri, process.env.MONGODB_DATABASE).catch((error) => {
+  ? connectDataStore(mongoUri, process.env.MONGODB_DATABASE)
+    .then((dataStore) => {
+      dataStoreInitializationComplete = true;
+      return dataStore;
+    })
+    .catch((error) => {
+      dataStoreInitializationComplete = true;
       if (error.message === "DATA_PRIVACY_KEY must be configured in production.") throw error;
-      console.error("MongoDB connection failed:", error.message);
+      log("error", "mongodb.connection_failed", sanitizedError(error));
       return null;
     })
   : Promise.resolve(null);
@@ -52,6 +75,12 @@ const brokerOrders = brokerOrderSettings(process.env);
 const orderLimiters = brokerOrderLimiters(realMoney);
 const orderConfirmations = new ConfirmationStore();
 const allowedOriginHosts = trustedHosts(process.env.APP_BASE_URL);
+const healthCheck = createHealthCheck({
+  databaseConfigured: Boolean(mongoUri),
+  isInitialized: () => dataStoreInitializationComplete,
+  dataStorePromise,
+  onPingFailure: (error) => log("error", "mongodb.readiness_ping_failed", sanitizedError(error))
+});
 
 function sendJson(response, status, value) {
   response.writeHead(status, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -67,7 +96,7 @@ async function auditActivity(auditRepository, event) {
   try {
     await auditRepository.record(event);
   } catch (error) {
-    console.error("Audit logging failed:", error?.message || error);
+    log("error", "audit.write_failed", sanitizedError(error));
   }
 }
 
@@ -473,12 +502,16 @@ async function handleBankingApi(request, response, pathname, requestUrl) {
   return sendJson(response, 405, { error: "Method not allowed." });
 }
 
-createServer(async (request, response) => {
+const requestTracker = createRequestTracker(async (request, response) => {
   let parsedUrl;
   let pathname;
   try {
     parsedUrl = new URL(request.url, process.env.APP_BASE_URL || `http://127.0.0.1:${port}`);
     pathname = decodeURIComponent(parsedUrl.pathname);
+    if (pathname === "/healthz" && request.method === "GET") {
+      const { statusCode, body } = await healthCheck();
+      return sendJson(response, statusCode, body);
+    }
     if ((pathname.startsWith("/api/") || pathname.startsWith("/auth/")) && isStateChanging(request.method) && !isSameOrigin(request.headers, allowedOriginHosts)) {
       return sendJson(response, 403, { error: "Cross-origin requests are not allowed." });
     }
@@ -543,4 +576,54 @@ createServer(async (request, response) => {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     response.end("Not found");
   }
-}).listen(port, "127.0.0.1", () => console.log(`OpenTrading running at http://127.0.0.1:${port}`));
+}, (error, request, response) => {
+  log("error", "server.request_failed", sanitizedError(error));
+  response.destroy();
+});
+
+const server = createServer({ connectionsCheckingInterval: 1_000 }, requestTracker.handle);
+server.requestTimeout = 15_000;
+server.headersTimeout = 10_000;
+server.listen(port, "127.0.0.1", () => log("info", "server.started", { port }));
+
+let shuttingDown = false;
+let shutdownDrainDeadline;
+const requestedShutdownTimeout = Number(process.env.SERVER_SHUTDOWN_TIMEOUT_MS);
+const shutdownDrainTimeoutMs = Number.isSafeInteger(requestedShutdownTimeout)
+  && requestedShutdownTimeout >= 90_000
+  && requestedShutdownTimeout <= 600_000
+  ? requestedShutdownTimeout
+  : 120_000;
+if (process.env.SERVER_SHUTDOWN_TIMEOUT_MS !== undefined
+    && (!Number.isSafeInteger(requestedShutdownTimeout) || requestedShutdownTimeout < 90_000 || requestedShutdownTimeout > 600_000)) {
+  log("warn", "server.invalid_shutdown_timeout", { fallbackMs: shutdownDrainTimeoutMs });
+}
+function shutdown(signal) {
+  if (shuttingDown) {
+    process.exit(1);
+  }
+  shuttingDown = true;
+  log("info", "server.shutdown_started", { signal });
+  shutdownDrainDeadline = setTimeout(() => {
+    log("error", "server.shutdown_failed", { signal, reason: "drain_deadline" });
+    process.exit(1);
+  }, shutdownDrainTimeoutMs);
+  server.close(async () => {
+    try {
+      await requestTracker.drain();
+      const dataStore = await dataStorePromise.catch(() => null);
+      await dataStore?.close();
+      log("info", "server.shutdown_complete", { signal });
+      clearTimeout(shutdownDrainDeadline);
+      shutdownDrainDeadline = undefined;
+    } catch (error) {
+      log("error", "server.shutdown_failed", { signal, ...sanitizedError(error) });
+      clearTimeout(shutdownDrainDeadline);
+      shutdownDrainDeadline = undefined;
+      process.exit(1);
+    }
+  });
+}
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

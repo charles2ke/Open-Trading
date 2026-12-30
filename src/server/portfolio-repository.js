@@ -210,7 +210,11 @@ export async function connectDataStore(uri, databaseName = "opentrading", Client
     throw new Error("DATA_PRIVACY_KEY must be configured in production.");
   }
   if (!process.env.DATA_PRIVACY_KEY && process.env.NODE_ENV !== "test") {
-    console.warn("DATA_PRIVACY_KEY is not configured. Using default development key; set DATA_PRIVACY_KEY for production.");
+    console.warn(JSON.stringify({
+      level: "warn",
+      event: "privacy_key.default_used",
+      message: "DATA_PRIVACY_KEY is not configured. Using default development key; set DATA_PRIVACY_KEY for production."
+    }));
   }
   const client = new Client(uri, {
     serverApi: { version: ServerApiVersion.v1, strict: true, deprecationErrors: true },
@@ -225,6 +229,23 @@ export async function connectDataStore(uri, databaseName = "opentrading", Client
   const auth = new AuthStore(database.collection("authStates"), database.collection("sessions"), privacyKey);
   const audit = new AuditRepository(database.collection("auditEvents"), Number(process.env.AUDIT_RETENTION_DAYS || 365), privacyKey);
   const bank = new BankConnectionRepository(database.collection("bankConnections"), privacyKey);
-  await Promise.all([portfolio.initialize(), auth.initialize(), audit.initialize(), bank.initialize()]);
-  return { portfolio, auth, audit, bank };
+  const initializers = [portfolio.initialize(), auth.initialize(), audit.initialize(), bank.initialize()];
+  try {
+    await Promise.all(initializers);
+  } catch (error) {
+    await Promise.allSettled(initializers);
+    await client.close();
+    throw error;
+  }
+  return {
+    portfolio,
+    auth,
+    audit,
+    bank,
+    check: () => database.command(
+      { ping: 1, maxTimeMS: 5_000 },
+      { signal: AbortSignal.timeout(5_000) }
+    ),
+    close: () => client.close()
+  };
 }
