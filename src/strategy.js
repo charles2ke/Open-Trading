@@ -336,8 +336,12 @@ document.querySelector("[role='tablist']").addEventListener("click", (event) => 
 document.querySelector(".content").addEventListener("click", async (event) => {
   const { action, id, advance, export: exportName } = event.target.dataset;
   if (action) {
+    const accountId = renderedAccountId;
     await ready;
-    const [message, change] = rowActions[action];
+    const [message, makeChange] = rowActions[action];
+    const change = (id) => (draft, ctx, account) => action === "remove-alert" || account.id === accountId
+      ? makeChange(id)(draft, ctx, account)
+      : "The active portfolio changed. Try again.";
     showToast(session.update(change(id)) || message);
   } else if (advance) {
     await ready;
