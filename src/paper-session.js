@@ -34,8 +34,6 @@ export function createPaperSession({ onChange, onNotices, onQuotes = () => {}, o
   let workspace = loadWorkspace(localStorage);
   let started = false;
   let transactionQueue = Promise.resolve();
-  let remoteFlush = Promise.resolve(true);
-  let remoteFlushInFlight = false;
   applyIllustrativeMarket(workspace);
 
   function serialized(operation) {
@@ -64,25 +62,15 @@ export function createPaperSession({ onChange, onNotices, onQuotes = () => {}, o
   }
 
   async function flushPendingRemote() {
-    if (remoteFlushInFlight) return remoteFlush;
-    remoteFlushInFlight = true;
-    remoteFlush = remoteFlush.catch(() => false).then(async () => {
-      const portfolio = pendingRemote();
-      if (!portfolio) {
-        remoteFlushInFlight = false;
-        return true;
-      }
-      try {
-        const saved = await saveRemotePortfolio(localStorage, portfolio, timedFetch);
-        if (saved) clearPendingRemote(portfolio);
-        remoteFlushInFlight = false;
-        return saved;
-      } catch {
-        remoteFlushInFlight = false;
-        return false;
-      }
-    });
-    return remoteFlush;
+    const portfolio = pendingRemote();
+    if (!portfolio) return true;
+    try {
+      const saved = await saveRemotePortfolio(localStorage, portfolio, timedFetch);
+      if (saved) clearPendingRemote(portfolio);
+      return saved;
+    } catch {
+      return false;
+    }
   }
 
   function reload() {
@@ -96,10 +84,11 @@ export function createPaperSession({ onChange, onNotices, onQuotes = () => {}, o
     saveWorkspace(localStorage, next);
     workspace = next;
     onChange();
-    if (JSON.stringify(main) !== previous) {
+    const mainChanged = JSON.stringify(main) !== previous;
+    if (mainChanged) {
       localStorage.setItem(PENDING_REMOTE_KEY, JSON.stringify(main));
     }
-    if (flushRemote) await flushPendingRemote();
+    if (flushRemote || mainChanged) await flushPendingRemote();
     if (notices.length === 0) return;
     onNotices(notices);
     notifyDevice(notices).catch(() => {});

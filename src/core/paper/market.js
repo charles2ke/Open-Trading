@@ -51,3 +51,9 @@ export function marketTime(day, source, now) {
 export function sourceTime(ctx, source) {
   return source === "live" ? (ctx.liveNow ?? ctx.now) : (ctx.illustrativeNow ?? ctx.now);
 }
+
+export function liveQuoteFresh(instrument, now) {
+  if (instrument?.source !== "live") return false;
+  const age = now - Date.parse(instrument.asOf);
+  return age >= 0 && age <= 120_000;
+}

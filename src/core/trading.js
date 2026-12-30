@@ -47,8 +47,8 @@ export function marketInstruments() {
   return liveInstruments;
 }
 
-export function applyQuotes(quotes, source, baseline = instruments) {
-  liveInstruments = Object.freeze(mergeQuotes(baseline, quotes, source).map((instrument) => Object.freeze(instrument)));
+export function applyQuotes(quotes, source, baseline = instruments, sourceBySymbol = null) {
+  liveInstruments = Object.freeze(mergeQuotes(baseline, quotes, source, sourceBySymbol).map((instrument) => Object.freeze(instrument)));
   return liveInstruments;
 }
 

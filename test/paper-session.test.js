@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createPaperSession, PENDING_REMOTE_KEY } from "../src/paper-session.js";
 import { WORKSPACE_KEY } from "../src/core/paper/workspace.js";
+import { placeOrder } from "../src/core/paper/orders.js";
 import { STORAGE_KEY } from "../src/core/storage.js";
-import { resetQuotes } from "../src/core/trading.js";
+import { getInstrument, resetQuotes } from "../src/core/trading.js";
 
 function memoryStorage(values = {}) {
   const map = new Map(Object.entries(values));
@@ -140,7 +141,8 @@ test("refreshes quotes and adopts only valid remote portfolios", async () => {
   assert.equal(session.account().portfolio.cash, 140);
 
   assert.equal(await session.update((draft) => "validation failed"), "validation failed");
-  assert.match(await session.advance(1), /illustrative prices/);
+  assert.equal(await session.advance(1), "");
+  assert.equal(session.day(), 1);
   await session.idle();
   resetQuotes();
 });
@@ -188,5 +190,173 @@ test("notifies for evaluated automation notices and reloads on storage events", 
   if (intervalCallback) await intervalCallback();
   await session.idle();
   assert.equal(noticeCount, 1);
+  resetQuotes();
+});
+
+test("flushes the initial fill and sends its notification through the service worker when quotes are empty", async () => {
+  const storage = memoryStorage();
+  const saves = [];
+  const notifications = [];
+  let quotesSeen = 0;
+  installBrowser(storage, async (url, options = {}) => {
+    if (url === "./api/quotes") return { ok: true, json: async () => ({ quotes: [] }) };
+    if (options.method === "PUT") {
+      saves.push(JSON.parse(options.body));
+      return { ok: true, status: 204 };
+    }
+    return { ok: false, status: 404 };
+  });
+  globalThis.Notification = class {
+    constructor() { assert.fail("Service worker should deliver the notification"); }
+  };
+  globalThis.Notification.permission = "granted";
+  globalThis.window.Notification = globalThis.Notification;
+  navigator.serviceWorker = {
+    async getRegistration() {
+      return { async showNotification(title, options) { notifications.push({ title, options }); } };
+    }
+  };
+  const session = createPaperSession({ onChange() {}, onNotices() {}, onQuotes() { quotesSeen += 1; } });
+  assert.equal(await session.update((draft, ctx, account) => placeOrder(account, {
+    symbol: "AAPL", side: "buy", type: "limit", quantity: 1, triggerPrice: 1000
+  }, ctx)), "");
+  assert.equal(saves.length, 0);
+
+  await session.start();
+
+  assert.equal(quotesSeen, 0);
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].positions.AAPL.quantity, 1);
+  assert.equal(storage.getItem(PENDING_REMOTE_KEY), null);
+  assert.equal(notifications.length, 1);
+  assert.match(notifications[0].options.body, /Paper limit buy filled/);
+  resetQuotes();
+});
+
+test("retains an initial fill when its remote save fails", async () => {
+  const storage = memoryStorage();
+  let saves = 0;
+  installBrowser(storage, async (url, options = {}) => {
+    if (url === "./api/quotes") return { ok: false, status: 503 };
+    if (options.method === "PUT") {
+      saves += 1;
+      return { ok: false, status: 503 };
+    }
+    return { ok: false, status: 404 };
+  });
+  const session = createPaperSession({ onChange() {}, onNotices() {} });
+  assert.equal(await session.update((draft, ctx, account) => placeOrder(account, {
+    symbol: "AAPL", side: "buy", type: "limit", quantity: 1, triggerPrice: 1000
+  }, ctx)), "");
+
+  await session.start();
+
+  assert.equal(saves, 1);
+  assert.equal(JSON.parse(storage.getItem(PENDING_REMOTE_KEY)).positions.AAPL.quantity, 1);
+  resetQuotes();
+});
+
+test("uses default callbacks, ignores unrelated storage events and runs interval evaluations", async () => {
+  const storage = memoryStorage();
+  let storageListener;
+  let interval;
+  let changed = 0;
+  let requests = 0;
+  installBrowser(storage, async (url) => {
+    if (url === "./api/quotes") {
+      requests += 1;
+      return { ok: true, json: async () => ({ quotes: [{ symbol: "AAPL", price: 250, previousClose: 248, asOf: new Date().toISOString() }] }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ cash: 140, positions: {} }) };
+  });
+  window.addEventListener = (name, callback) => { if (name === "storage") storageListener = callback; };
+  window.setInterval = (callback, delay) => { assert.equal(delay, 60_000); interval = callback; };
+  const session = createPaperSession({ onChange() { changed += 1; }, onNotices() {} });
+  await session.start();
+  assert.equal(session.workspace().accounts[0].portfolio.cash, 140);
+  assert.equal(session.context().source, "live");
+  const before = changed;
+  storageListener({ key: "unrelated" });
+  await session.idle();
+  assert.equal(changed, before);
+  storage.setItem(STORAGE_KEY, JSON.stringify({ cash: 150, positions: {} }));
+  storageListener({ key: STORAGE_KEY });
+  await session.idle();
+  assert.equal(session.account().portfolio.cash, 150);
+  assert.equal(await session.advance(1), "");
+  delete session.workspace().epoch;
+  await interval();
+  assert.equal(getInstrument("AAPL").price, 250);
+  assert.equal(requests, 2);
+  resetQuotes();
+});
+
+test("notifies without a service worker and suppresses notifications without permission", async () => {
+  const storage = memoryStorage();
+  const delivered = [];
+  installBrowser(storage, async (url) => url === "./api/quotes"
+    ? { ok: false, status: 503 }
+    : { ok: false, status: 404 });
+  const session = createPaperSession({ onChange() {}, onNotices() {} });
+  await session.start();
+  const addAlert = (id) => session.update((draft) => {
+    draft.alerts.push({
+      id, symbol: "AAPL", metric: "price", direction: "above", threshold: 1,
+      repeat: "once", source: "illustrative", status: "active", armed: true
+    });
+  });
+  await addAlert("no-api");
+  globalThis.Notification = class {
+    constructor(title, options) { delivered.push({ title, options }); }
+  };
+  window.Notification = globalThis.Notification;
+  Notification.permission = "denied";
+  await addAlert("denied");
+  assert.equal(delivered.length, 0);
+  Notification.permission = "granted";
+  await session.update((draft) => {
+    for (const id of ["one", "two"]) draft.alerts.push({
+      id, symbol: "AAPL", metric: "price", direction: "above", threshold: 1,
+      repeat: "once", source: "illustrative", status: "active", armed: true
+    });
+  });
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0].options.body, /\(\+1 more on the Strategy page\)/);
+  resetQuotes();
+});
+
+test("recovers its queue after errors and tolerates notification failures", async () => {
+  const storage = memoryStorage();
+  let listener;
+  let failChange = false;
+  installBrowser(storage, async (url, options = {}) => {
+    if (url === "./api/quotes") return { ok: true, json: async () => ({ quotes: null }) };
+    if (options.method === "PUT") throw new Error("offline");
+    return { ok: false, status: 500 };
+  });
+  window.addEventListener = (_name, callback) => { listener = callback; };
+  globalThis.Notification = class {};
+  Notification.permission = "granted";
+  window.Notification = Notification;
+  navigator.serviceWorker = { async getRegistration() { throw new Error("unavailable"); } };
+  const session = createPaperSession({
+    onChange() { if (failChange) throw new Error("render failed"); },
+    onNotices() {}
+  });
+  await session.start();
+  await assert.rejects(session.update(() => { throw new Error("invalid change"); }), /invalid change/);
+  assert.equal(await session.update((draft) => { draft.accounts[0].portfolio.cash += 1; }), "");
+  failChange = true;
+  listener({ key: WORKSPACE_KEY });
+  await assert.rejects(session.idle(), /render failed/);
+  failChange = false;
+  await session.update((draft) => {
+    draft.alerts.push({
+      id: "notification-error", symbol: "AAPL", metric: "price", direction: "above", threshold: 1,
+      repeat: "once", source: "illustrative", status: "active", armed: true
+    });
+  });
+  await session.idle();
+  assert.equal(session.account().portfolio.cash, 100001);
   resetQuotes();
 });

@@ -188,6 +188,44 @@ test("legacy equity snapshots do not produce an unsupported drawdown", () => {
   assert.equal(accountPerformance(value).maxDrawdownPercent, null);
 });
 
+test("drawdown rejects legacy or inconsistent flow-adjusted history", () => {
+  const value = account();
+  value.netFlows = 10_000;
+  value.portfolio.cash = 8_000;
+  value.equity.push({ at: new Date(NOW).toISOString(), source: "illustrative", portfolioValue: 8_000, value: -2_000 });
+  assert.equal(accountPerformance(value).maxDrawdownPercent, null);
+
+  value.netFlows = 0;
+  assert.equal(accountPerformance(value).maxDrawdownPercent, null);
+  value.equity = [];
+  delete value.equityHistoryAvailable;
+  assert.equal(accountPerformance(value).maxDrawdownPercent, null);
+});
+
+test("drawdown remains available for explicitly flow-free history", () => {
+  const value = account();
+  value.portfolio.cash = 8_000;
+  recordEquity(value, context());
+  assert.ok(Math.abs(accountPerformance(value).maxDrawdownPercent - (-20)) < 1e-9);
+  syncPortfolio(value, { cash: 18_000, positions: {} }, new Date(NOW).toISOString());
+  syncPortfolio(value, { cash: 8_000, positions: {} }, new Date(NOW).toISOString());
+  assert.equal(value.netFlows, 0);
+  assert.equal(accountPerformance(value).maxDrawdownPercent, null);
+});
+
+test("drawdown stays unavailable when a deposit precedes a market loss", () => {
+  const value = account();
+  value.costs.commission = 0;
+  trade(value, "buy", 100, 100, 0);
+  syncPortfolio(value, { ...value.portfolio, cash: value.portfolio.cash + 10_000 }, new Date(NOW + DAY).toISOString());
+  trade(value, "buy", 100, 100, 1);
+  applyQuotes([{ symbol: "AAPL", price: 40, previousClose: 100, asOf: new Date(NOW).toISOString() }], "illustrative");
+  recordEquity(value, context(2));
+  const result = accountPerformance(value);
+  assert.equal(result.portfolioValue, 8_000);
+  assert.equal(result.maxDrawdownPercent, null);
+});
+
 test("attribution ranks symbols and counts unmatched or closed ones", () => {
   const value = account();
   trade(value, "buy", 1, 100, 0);

@@ -6,7 +6,7 @@ import { cancelOrder, ORDER_TYPES, placeOrder, triggerPriceOf } from "./core/pap
 import { accountPerformance } from "./core/paper/performance.js";
 import { changePlan, createPlan, FREQUENCIES, nextRunAt } from "./core/paper/plans.js";
 import { runBacktest } from "./core/research/backtest.js";
-import { securities } from "./core/research/dataset.js";
+import { securities, securityBySymbol } from "./core/research/dataset.js";
 import { getInstrument, marketInstruments } from "./core/trading.js";
 import { initNavigation } from "./navigation.js";
 import { createPaperSession, summarizeNotices } from "./paper-session.js";
@@ -17,11 +17,12 @@ const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "
 const preciseCurrency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
 const quantityFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 function nativeMoney(value, currency = "USD") {
+  const fractionDigits = currency === "JPY" ? 0 : 2;
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: currency === "JPY" ? 0 : 2
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits
   }).format(value);
 }
 const byId = (id) => document.getElementById(id);
@@ -237,6 +238,9 @@ function updateOrderForm() {
 
 function updateBacktestForm() {
   const form = byId("backtest-form");
+  const currency = securityBySymbol(form.elements.symbol.value)?.currency ?? "USD";
+  byId("backtest-starting-cash-label").textContent = `Starting cash (${currency})`;
+  byId("backtest-commission-label").textContent = `Commission per order (${currency})`;
   form.querySelectorAll("[data-rule]").forEach((label) => {
     label.hidden = label.dataset.rule !== form.elements.rule.value;
     // Hidden fields must not block submission with a browser validation message nobody can see.
@@ -248,18 +252,33 @@ function visibleValues(form) {
   return Object.fromEntries([...new FormData(form)].filter(([name]) => !form.elements[name].closest("label").hidden));
 }
 
-async function submitChange(form, errorId, message, change) {
+async function submitChange(values, accountId, errorId, message, change) {
   await ready;
-  const values = visibleValues(form);
-  const error = await announce(() => message, () => session.update((draft, ctx, account) => change(draft, ctx, account, values)));
+  const error = await announce(() => message, () => session.update((draft, ctx, account) =>
+    accountId !== null && account.id !== accountId
+      ? "The active portfolio changed. Try again."
+      : change(draft, ctx, account, values)));
   byId(errorId).textContent = error;
   return !error;
 }
 
 function onSubmit(id, handler) {
-  byId(id).addEventListener("submit", (event) => {
+  let inFlight = false;
+  byId(id).addEventListener("submit", async (event) => {
     event.preventDefault();
-    handler(event.currentTarget, event.submitter);
+    if (inFlight) return;
+    const form = event.currentTarget;
+    const values = visibleValues(form);
+    const account = session.account();
+    const buttons = [...form.querySelectorAll('button[type="submit"], input[type="submit"]')].filter((button) => !button.disabled);
+    inFlight = true;
+    buttons.forEach((button) => { button.disabled = true; });
+    try {
+      await handler(form, event.submitter, values, account);
+    } finally {
+      buttons.forEach((button) => { button.disabled = false; });
+      inFlight = false;
+    }
   });
 }
 
@@ -387,25 +406,24 @@ byId("account-select").addEventListener("change", async (event) => {
 });
 
 byId("order-form").addEventListener("input", updateOrderForm);
-onSubmit("order-form", (form) => submitChange(form, "order-error", "Paper order placed", (draft, ctx, account, values) =>
+onSubmit("order-form", (form, submitter, values, account) => submitChange(values, account.id, "order-error", "Paper order placed", (draft, ctx, account, values) =>
   placeOrder(account, { side: "sell", ...values }, ctx)));
-onSubmit("plan-form", (form) => submitChange(form, "plan-error", "Recurring investment created", (draft, ctx, account, values) => createPlan(account, values, ctx)));
-onSubmit("alert-form", (form) => submitChange(form, "alert-error", "Alert created", (draft, ctx, account, values) => createAlert(draft, values)));
-onSubmit("account-form", async (form) => {
-  if (await submitChange(form, "account-error", "Portfolio created", (draft, ctx, account, values) => addAccount(draft, values, ctx))) {
+onSubmit("plan-form", (form, submitter, values, account) => submitChange(values, account.id, "plan-error", "Recurring investment created", (draft, ctx, account, values) => createPlan(account, values, ctx)));
+onSubmit("alert-form", (form, submitter, values) => submitChange(values, null, "alert-error", "Alert created", (draft, ctx, account, values) => createAlert(draft, values)));
+onSubmit("account-form", async (form, submitter, values) => {
+  if (await submitChange(values, null, "account-error", "Portfolio created", (draft, ctx, account, values) => addAccount(draft, values, ctx))) {
     form.reset();
     fillSettings();
   }
 });
-onSubmit("settings-form", async (form, submitter) => {
+onSubmit("settings-form", async (form, submitter, values, account) => {
   if (submitter?.value !== "reset") {
-    await submitChange(form, "settings-error", "Costs saved", (draft, ctx, account, values) => setCosts(draft, values));
+    await submitChange(values, account.id, "settings-error", "Costs saved", (draft, ctx, account, values) => setCosts(draft, values));
     return;
   }
-  const { id, name } = session.account();
+  const { id, name } = account;
   if (!await confirmAction(`Reset ${name}?`, "Its positions, orders, recurring investments, and journal will be erased. This cannot be undone.", "Reset portfolio")) return;
-  await submitChange(form, "settings-error", "Portfolio reset", (draft, ctx, account, values) =>
-    account.id === id ? resetAccount(draft, values, ctx) : "The active portfolio changed. Try again.");
+  await submitChange(values, id, "settings-error", "Portfolio reset", (draft, ctx, account, values) => resetAccount(draft, values, ctx));
 });
 byId("delete-account").addEventListener("click", async () => {
   const { id, name } = session.account();
@@ -415,8 +433,8 @@ byId("delete-account").addEventListener("click", async () => {
 });
 
 byId("backtest-form").addEventListener("input", updateBacktestForm);
-onSubmit("backtest-form", (form) => {
-  const { symbol, rule, ...numbers } = visibleValues(form);
+onSubmit("backtest-form", (form, submitter, values) => {
+  const { symbol, rule, ...numbers } = values;
   renderBacktest(runBacktest(symbol, { rule, ...Object.fromEntries(Object.entries(numbers).map(([name, value]) => [name, Number(value)])) }));
 });
 

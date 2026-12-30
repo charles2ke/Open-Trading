@@ -1,6 +1,6 @@
 import { getInstrument, validateOrder } from "../trading.js";
-import { addEvent, fillOrder, fillTerms, nextId } from "./account.js";
-import { priceSource, sourceTime } from "./market.js";
+import { addEvent, cancelOrphanedExits, fillOrder, fillTerms, nextId } from "./account.js";
+import { liveQuoteFresh, priceSource, sourceTime } from "./market.js";
 
 export const ORDER_TYPES = Object.freeze({
   market: "Market",
@@ -161,6 +161,7 @@ function executeTriggered(account, order, ctx) {
 // Orders are checked oldest first. Exits attached to a fill wait for the next price check.
 export function evaluateOrders(account, ctx) {
   const notices = [];
+  cancelOrphanedExits(account, new Date(ctx.now).toISOString());
   for (const order of account.orders.filter((candidate) => candidate.status === "open")) {
     if (order.status !== "open") continue;
     const sourceNow = sourceTime(ctx, order.source);
@@ -173,8 +174,10 @@ export function evaluateOrders(account, ctx) {
     const instrument = getInstrument(order.symbol);
     // A live-price order must never trigger on an illustrative fallback price, or the reverse.
     if (priceSource(instrument) !== order.source) continue;
+    if (order.source === "live" && !liveQuoteFresh(instrument, ctx.liveNow ?? ctx.now)) continue;
     order.highPrice = Math.max(order.highPrice, instrument.price);
     if (isTriggered(order, instrument.price)) notices.push(executeTriggered(account, order, { ...ctx, now: sourceNow }));
   }
+  cancelOrphanedExits(account, new Date(ctx.now).toISOString());
   return notices;
 }

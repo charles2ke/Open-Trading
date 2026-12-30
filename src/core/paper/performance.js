@@ -40,8 +40,9 @@ export function accountPerformance(account) {
     ...account.equity.flatMap((point) => point.sources ?? []),
     ...summary.positions.map(priceSource)
   ]);
-  const historyAvailable = account.equityHistoryAvailable !== false &&
-    account.equity.every((point) => Number.isFinite(point.portfolioValue));
+  // Snapshots do not record when external flows occurred, so they cannot be time-weighted.
+  const historyAvailable = account.equityHistoryAvailable === true && account.netFlows === 0 &&
+    account.equity.every((point) => Number.isFinite(point.portfolioValue) && point.value === point.portfolioValue);
   return {
     portfolioValue: summary.portfolioValue,
     netProfit: value - account.startingValue,

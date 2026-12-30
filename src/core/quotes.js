@@ -11,7 +11,7 @@ function positiveNumber(value) {
 
 function normalizeTimestamp(value) {
   const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? new Date().toISOString() : new Date(parsed).toISOString();
+  return typeof value === "string" && !Number.isNaN(parsed) ? new Date(parsed).toISOString() : null;
 }
 
 export function isQuote(value) {
@@ -28,13 +28,14 @@ export function isQuote(value) {
 export function normalizeQuote(raw, symbol) {
   const normalizedSymbol = normalizeSymbol(symbol);
   const price = positiveNumber(raw?.price);
-  if (!normalizedSymbol || !price) return null;
+  const asOf = normalizeTimestamp(raw?.asOf);
+  if (!normalizedSymbol || !price || !asOf) return null;
   return {
     symbol: normalizedSymbol,
     price,
     previousClose: positiveNumber(raw?.previousClose) ?? price,
     currency: normalizeSymbol(raw?.currency),
-    asOf: normalizeTimestamp(raw?.asOf)
+    asOf
   };
 }
 
@@ -46,17 +47,18 @@ export function quotesBySymbol(quotes) {
   return index;
 }
 
-export function mergeQuotes(instruments, quotes, source = "live") {
+export function mergeQuotes(instruments, quotes, source = "live", sourceBySymbol = null) {
   const index = quotesBySymbol(quotes);
   return instruments.map((instrument) => {
     const quote = index.get(normalizeSymbol(instrument.symbol));
     if (!quote) return { ...instrument, source: "cached" };
+    const quoteSource = sourceBySymbol?.get(normalizeSymbol(instrument.symbol));
     return {
       ...instrument,
       price: quote.price,
       previousClose: quote.previousClose,
       asOf: quote.asOf,
-      source
+      source: quoteSource === "live" || quoteSource === "illustrative" ? quoteSource : source
     };
   });
 }

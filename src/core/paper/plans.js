@@ -1,6 +1,6 @@
 import { ASSET_CLASSES, getInstrument } from "../trading.js";
 import { addEvent, fillOrder, fillTerms, nextId } from "./account.js";
-import { DAY_MS, priceSource, sourceTime } from "./market.js";
+import { DAY_MS, liveQuoteFresh, priceSource, sourceTime } from "./market.js";
 
 export const FREQUENCIES = Object.freeze({ weekly: "Weekly", biweekly: "Every two weeks", monthly: "Monthly" });
 
@@ -93,7 +93,9 @@ export function evaluatePlans(account, ctx) {
   for (const plan of account.plans) {
     const instrument = getInstrument(plan.symbol);
     const planCtx = { ...ctx, now: sourceTime(ctx, plan.source) };
-    if (plan.status !== "active" || priceSource(instrument) !== plan.source || nextRunAt(plan) > planCtx.now) continue;
+    if (plan.status !== "active" || priceSource(instrument) !== plan.source ||
+      (plan.source === "live" && !liveQuoteFresh(instrument, ctx.liveNow ?? ctx.now)) ||
+      nextRunAt(plan) > planCtx.now) continue;
     let missed = 0;
     while (occurrence(plan, plan.next + missed + 1) <= planCtx.now) missed += 1;
     if (missed > 0) addEvent(account, planCtx, plan.symbol, `${missed} earlier recurring date(s) missed and not backfilled.`);

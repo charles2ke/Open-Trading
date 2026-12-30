@@ -198,3 +198,102 @@ test("backtests disclose their data, period, costs, and limits", async ({ page }
   await page.getByRole("button", { name: "Run backtest" }).click();
   await expect(page.locator("#backtest-error")).toContainText("RSI needs");
 });
+
+test("backtest inputs and results use the selected security's currency", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openStrategy(page, "Backtest");
+  const form = page.locator("#backtest-form");
+  await expect(form.getByLabel("Starting cash (USD)")).toBeVisible();
+  await form.getByLabel("Stock").selectOption("SAP");
+  await expect(form.getByLabel("Starting cash (EUR)")).toBeVisible();
+  await expect(form.getByLabel("Commission per order (EUR)")).toBeVisible();
+  await form.getByLabel("Stock").selectOption("7203");
+  await expect(form.getByLabel("Starting cash (JPY)")).toBeVisible();
+  await expect(form.getByLabel("Commission per order (JPY)")).toBeVisible();
+  await form.getByRole("button", { name: "Run backtest" }).click();
+  await expect(page.locator("#backtest-result")).toContainText("¥100,000");
+  expect(errors).toEqual([]);
+});
+
+async function holdPaperLock(page) {
+  await page.evaluate(() => new Promise((resolve) => {
+    navigator.locks.request("opentrading.paper.session", async () => {
+      await new Promise((release) => {
+        window.releasePaperLock = release;
+        resolve();
+      });
+    });
+  }));
+}
+
+test("queued account-scoped forms reject an account switch", async ({ page }) => {
+  await openStrategy(page, "Portfolios");
+  await page.locator("#account-form").getByLabel("Name").fill("Other");
+  await page.locator("#account-form").getByRole("button", { name: "Create portfolio" }).click();
+  await expect(page.locator("#account-select")).toHaveValue("account-1");
+  await page.locator("#account-select").selectOption("main");
+  await expect(page.locator("#account-select")).toHaveValue("main");
+  const otherPage = await page.context().newPage();
+  await otherPage.addInitScript(() => {
+    const setInterval = window.setInterval;
+    window.setInterval = (callback, delay, ...args) => {
+      if (delay === 60_000) window.paperMonitorStarted = true;
+      return setInterval(callback, delay, ...args);
+    };
+  });
+  await openStrategy(otherPage);
+  await otherPage.waitForFunction(() => window.paperMonitorStarted);
+  await otherPage.evaluate(() => navigator.locks.request("opentrading.paper.session", () => {}));
+  await holdPaperLock(page);
+  await otherPage.locator("#account-select").selectOption("account-1");
+  await expect.poll(async () => page.evaluate(async () =>
+    (await navigator.locks.query()).pending.filter((lock) => lock.name === "opentrading.paper.session").length)).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    for (const id of ["order-form", "plan-form", "settings-form"]) {
+      document.getElementById(id).dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+    }
+    window.releasePaperLock();
+  });
+  for (const id of ["order-error", "plan-error", "settings-error"]) {
+    await expect(page.locator(`#${id}`)).toHaveText("The active portfolio changed. Try again.");
+  }
+  const workspace = await page.evaluate(() => JSON.parse(localStorage.getItem("opentrading.paper.v1")));
+  expect(workspace.accounts.every((account) => account.orders.length === 0 && account.plans.length === 0 && account.journal.length === 0)).toBe(true);
+  await otherPage.close();
+});
+
+test("queued form submissions use captured values and ignore duplicates", async ({ page }) => {
+  await openStrategy(page);
+  await holdPaperLock(page);
+  const form = page.locator("#order-form");
+  await form.getByLabel("Quantity").fill("2");
+  await form.evaluate((element) => {
+    element.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+    element.elements.quantity.value = "5";
+    element.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+  });
+  await expect(form.getByRole("button", { name: "Place paper order" })).toBeDisabled();
+  await page.evaluate(() => window.releasePaperLock());
+  await expect(form.getByRole("button", { name: "Place paper order" })).toBeEnabled();
+  const workspace = await page.evaluate(() => JSON.parse(localStorage.getItem("opentrading.paper.v1")));
+  const trades = workspace.accounts[0].journal.filter((entry) => entry.kind === "fill");
+  expect(trades).toHaveLength(1);
+  expect(trades[0].quantity).toBe(2);
+
+  await page.getByRole("tab", { name: "Recurring" }).click();
+  await holdPaperLock(page);
+  const planForm = page.locator("#plan-form");
+  await planForm.evaluate((element) => {
+    element.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+    element.elements.amount.value = "1000";
+    element.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+  });
+  await expect(planForm.getByRole("button", { name: "Create recurring investment" })).toBeDisabled();
+  await page.evaluate(() => window.releasePaperLock());
+  await expect(planForm.getByRole("button", { name: "Create recurring investment" })).toBeEnabled();
+  const updated = await page.evaluate(() => JSON.parse(localStorage.getItem("opentrading.paper.v1")));
+  expect(updated.accounts[0].plans).toHaveLength(1);
+  expect(updated.accounts[0].plans[0].amount).toBe(500);
+  expect(updated.accounts[0].journal.filter((entry) => entry.kind === "fill")).toHaveLength(2);
+});

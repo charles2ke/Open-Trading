@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { createAlert, dayChangePercent, evaluateAlerts, removeAlert } from "../src/core/paper/alerts.js";
 import { createAccount } from "../src/core/paper/account.js";
-import { illustrativeQuotes, marketSource, marketTime, priceSource } from "../src/core/paper/market.js";
+import { illustrativeQuotes, liveQuoteFresh, marketSource, marketTime, priceSource } from "../src/core/paper/market.js";
 import { placeOrder } from "../src/core/paper/orders.js";
 import { changePlan, createPlan, evaluatePlans, nextRunAt } from "../src/core/paper/plans.js";
 import {
@@ -10,7 +10,7 @@ import {
   saveWorkspace, selectAccount, setCosts, setNote, WORKSPACE_KEY
 } from "../src/core/paper/workspace.js";
 import { STORAGE_KEY } from "../src/core/storage.js";
-import { applyQuotes, getInstrument, resetQuotes } from "../src/core/trading.js";
+import { applyQuotes, getInstrument, instruments, marketInstruments, resetQuotes } from "../src/core/trading.js";
 
 const NOW = Date.parse("2026-01-31T12:00:00.000Z");
 const DAY = 86_400_000;
@@ -40,6 +40,29 @@ test("the simulated market is reproducible and labelled illustrative", () => {
   assert.equal(marketSource(), "live");
   assert.equal(marketTime(3, "live", NOW), NOW);
   assert.equal(marketTime(3, "illustrative", NOW), NOW + 3 * DAY);
+});
+
+test("live freshness requires a live instrument and valid recent timestamp", () => {
+  assert.equal(liveQuoteFresh(undefined, NOW), false);
+  assert.equal(liveQuoteFresh({ source: "illustrative", asOf: new Date(NOW).toISOString() }, NOW), false);
+  assert.equal(liveQuoteFresh({ source: "live", asOf: "invalid" }, NOW), false);
+  assert.equal(liveQuoteFresh({ source: "live", asOf: new Date(NOW).toISOString() }, NOW), true);
+});
+
+test("an entirely live market cannot be advanced or replaced with illustrative prices", () => {
+  const quotes = instruments.map(({ symbol, price, previousClose }) => ({
+    symbol, price, previousClose, asOf: new Date(NOW).toISOString()
+  }));
+  applyQuotes(quotes, "live");
+  const before = marketInstruments();
+  const workspace = loadWorkspace(memoryStorage(), NOW);
+  applyIllustrativeMarket({ ...workspace, day: 1 }, NOW);
+  assert.equal(marketInstruments(), before);
+  const result = advanceDays(workspace, 1, NOW);
+  assert.equal(result.workspace, workspace);
+  assert.deepEqual(result.notices, []);
+  assert.match(result.error, /only available with illustrative/);
+  assert.equal(workspace.day, 0);
 });
 
 test("migrates an existing portfolio and keeps Main in its original key", () => {
@@ -209,7 +232,7 @@ test("simulated days evaluate every portfolio deterministically and stop for liv
   setPrice("AAPL", 100, "live");
   applyIllustrativeMarket(first.workspace, NOW);
   assert.equal(getInstrument("AAPL").price, 100);
-  assert.match(advanceDays(first.workspace, 1).error, /only available with illustrative/);
+  assert.equal(advanceDays(first.workspace, 1).error, "");
   assert.equal(marketContext(first.workspace).source, "live");
   assert.deepEqual(evaluateWorkspace(first.workspace, NOW).notices, []);
   assert.equal(evaluateWorkspace(first.workspace).workspace.day, 30);

@@ -163,8 +163,8 @@
               <label data-rule="rsi">RSI period (days)<input name="period" type="number" min="2" max="100" value="14" required></label>
               <label data-rule="rsi">Buy at or below<input name="buyBelow" type="number" min="1" max="99" value="30" required></label>
               <label data-rule="rsi">Sell at or above<input name="sellAbove" type="number" min="1" max="99" value="70" required></label>
-              <label>Starting cash ($)<input name="startingCash" type="number" min="100" max="100000000" value="100000" required></label>
-              <label>Commission per order ($)<input name="commission" type="number" min="0" max="1000" step="0.01" value="0" required></label>
+              <label><span id="backtest-starting-cash-label">Starting cash (USD)</span><input name="startingCash" type="number" min="100" max="100000000" value="100000" required></label>
+              <label><span id="backtest-commission-label">Commission per order (USD)</span><input name="commission" type="number" min="0" max="1000" step="0.01" value="0" required></label>
               <label>Fee (%)<input name="feePercent" type="number" min="0" max="10" step="0.001" value="0" required></label>
               <label>Slippage (%)<input name="slippagePercent" type="number" min="0" max="10" step="0.001" value="0.05" required></label>
               <button class="primary-button" type="submit">Run backtest</button>
