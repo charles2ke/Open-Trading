@@ -112,6 +112,7 @@ export function placeOrder(account, input, ctx) {
 export function cancelOrder(account, id, ctx) {
   const order = account.orders.find((candidate) => candidate.id === id && candidate.status === "open");
   if (!order) return "This order is no longer open.";
+  ctx = { ...ctx, now: sourceTime(ctx, order.source) };
   close(order, "cancelled", ctx, "Cancelled by you");
   addEvent(account, ctx, order.symbol, `${ORDER_TYPES[order.type]} order cancelled.`);
   return "";
