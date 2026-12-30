@@ -16,6 +16,7 @@ import { createHealthCheck } from "../src/server/healthcheck.js";
 import { createMarketDataService } from "../src/server/market-data-service.js";
 import { createNewsService } from "../src/server/news-service.js";
 import { connectDataStore } from "../src/server/portfolio-repository.js";
+import { createRequestTracker } from "../src/server/request-tracker.js";
 import { createSecuritiesCache } from "../src/server/securities-cache.js";
 import { brokerOrderLimiters, ConfirmationStore, isRecentSignIn, isSameOrigin, isStateChanging, RateLimiter, realMoneySettings, trustedHosts } from "../src/server/trade-security.js";
 
@@ -501,7 +502,7 @@ async function handleBankingApi(request, response, pathname, requestUrl) {
   return sendJson(response, 405, { error: "Method not allowed." });
 }
 
-const server = createServer(async (request, response) => {
+const requestTracker = createRequestTracker(async (request, response) => {
   let parsedUrl;
   let pathname;
   try {
@@ -575,8 +576,12 @@ const server = createServer(async (request, response) => {
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     response.end("Not found");
   }
+}, (error, request, response) => {
+  log("error", "server.request_failed", sanitizedError(error));
+  response.destroy();
 });
 
+const server = createServer({ connectionsCheckingInterval: 1_000 }, requestTracker.handle);
 server.requestTimeout = 15_000;
 server.headersTimeout = 10_000;
 server.listen(port, "127.0.0.1", () => log("info", "server.started", { port }));
@@ -589,6 +594,10 @@ const shutdownDrainTimeoutMs = Number.isSafeInteger(requestedShutdownTimeout)
   && requestedShutdownTimeout <= 600_000
   ? requestedShutdownTimeout
   : 120_000;
+if (process.env.SERVER_SHUTDOWN_TIMEOUT_MS !== undefined
+    && (!Number.isSafeInteger(requestedShutdownTimeout) || requestedShutdownTimeout < 90_000 || requestedShutdownTimeout > 600_000)) {
+  log("warn", "server.invalid_shutdown_timeout", { fallbackMs: shutdownDrainTimeoutMs });
+}
 function shutdown(signal) {
   if (shuttingDown) {
     process.exit(1);
@@ -601,6 +610,7 @@ function shutdown(signal) {
   }, shutdownDrainTimeoutMs);
   server.close(async () => {
     try {
+      await requestTracker.drain();
       const dataStore = await dataStorePromise.catch(() => null);
       await dataStore?.close();
       log("info", "server.shutdown_complete", { signal });
