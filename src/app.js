@@ -12,7 +12,9 @@ const quantityFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8
 const relativeTime = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
 const session = createPaperSession({
   onChange() {
+    const focusedSymbol = document.activeElement?.closest("#watchlist [data-symbol]")?.dataset.symbol;
     renderMarkets();
+    if (focusedSymbol) document.querySelector(`#watchlist [data-symbol="${CSS.escape(focusedSymbol)}"]`)?.focus({ preventScroll: true });
     render();
     updateOrderForm();
   },
