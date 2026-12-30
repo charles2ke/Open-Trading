@@ -200,7 +200,7 @@ test("connects one MongoDB client for all repositories", async () => {
     constructor(uri, options) {
       assert.equal(uri, "mongodb://example");
       assert.equal(options.maxPoolSize, 10);
-      assert.equal(options.timeoutMS, 5_000);
+      assert.equal(options.serverSelectionTimeoutMS, 5_000);
     }
     async connect() {}
     async close() {
@@ -385,4 +385,39 @@ test("audit metadata redacts bank identifiers", () => {
     bic: "[REDACTED]",
     scheme: "SEPA"
   });
+});
+
+test("connectDataStore waits for every initializer before closing the client", async () => {
+  const previousPrivacyKey = process.env.DATA_PRIVACY_KEY;
+  process.env.DATA_PRIVACY_KEY = "test-key";
+  const events = [];
+  class FakeClient {
+    async connect() {}
+    async close() {
+      events.push("closed");
+    }
+    db() {
+      return {
+        collection: (name) => collection({
+          createIndex: name === "portfolios"
+            ? async () => { throw new Error("createIndex unauthorized"); }
+            : async () => {
+              await new Promise((resolve) => setImmediate(resolve));
+              events.push(name);
+              throw new Error("later failure");
+            }
+        })
+      };
+    }
+  }
+  try {
+    await assert.rejects(
+      connectDataStore("mongodb://example", "database", FakeClient),
+      /createIndex unauthorized/
+    );
+    assert.equal(events.at(-1), "closed");
+    assert.ok(events.includes("bankConnections"));
+  } finally {
+    process.env.DATA_PRIVACY_KEY = previousPrivacyKey;
+  }
 });

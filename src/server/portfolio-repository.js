@@ -221,8 +221,7 @@ export async function connectDataStore(uri, databaseName = "opentrading", Client
     maxPoolSize: 10,
     minPoolSize: 0,
     maxIdleTimeMS: 30_000,
-    serverSelectionTimeoutMS: 5_000,
-    timeoutMS: 5_000
+    serverSelectionTimeoutMS: 5_000
   });
   await client.connect();
   const database = client.db(databaseName);
@@ -230,9 +229,11 @@ export async function connectDataStore(uri, databaseName = "opentrading", Client
   const auth = new AuthStore(database.collection("authStates"), database.collection("sessions"), privacyKey);
   const audit = new AuditRepository(database.collection("auditEvents"), Number(process.env.AUDIT_RETENTION_DAYS || 365), privacyKey);
   const bank = new BankConnectionRepository(database.collection("bankConnections"), privacyKey);
+  const initializers = [portfolio.initialize(), auth.initialize(), audit.initialize(), bank.initialize()];
   try {
-    await Promise.all([portfolio.initialize(), auth.initialize(), audit.initialize(), bank.initialize()]);
+    await Promise.all(initializers);
   } catch (error) {
+    await Promise.allSettled(initializers);
     await client.close();
     throw error;
   }
