@@ -88,7 +88,7 @@ test("live alerts are labelled, and an illustrative price never triggers them", 
   await page.route("**/api/quotes", (route) => route.fulfill({ json: { quotes } }));
   await openStrategy(page, "Alerts");
   await expect(page.locator("#market-source")).toContainText("Live quotes");
-  await expect(page.locator("#simulation-controls")).toBeHidden();
+  await expect(page.locator("#simulation-controls")).toBeVisible();
   await page.getByLabel("Level").fill("210");
   await page.getByRole("button", { name: "Create alert" }).click();
   await expect(page.locator("#alert-list")).toContainText("Active");
