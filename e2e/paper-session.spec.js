@@ -37,4 +37,19 @@ test("partial live quotes preserve the current simulated prices for other assets
   await page.clock.fastForward(60_000);
   await expect(page.locator("#market-source")).toContainText("Live quotes");
   await expect(page.locator("#order-hint")).toHaveText(before);
+  await expect(page.locator("#market-source")).toContainText("simulated day 30");
+  await page.getByRole("button", { name: "Advance 1 week" }).click();
+  await expect(page.locator("#market-source")).toContainText("simulated day 37");
+  await expect(page.locator("#order-hint")).not.toHaveText(before);
+  await page.locator("#order-form").getByLabel("Asset").selectOption("AAPL");
+  await expect(page.locator("#order-hint")).toContainText("$200");
+});
+
+test("hides simulated clock controls when every asset has a live quote", async ({ page }) => {
+  const symbols = ["AAPL", "MSFT", "TSLA", "7203", "SAP", "HSBA", "BTC", "ETH", "SOL", "XRP", "ADA", "DOGE"];
+  const quotes = symbols.map((symbol) => ({ symbol, price: 200, previousClose: 199, asOf: "2026-01-05T09:00:00Z" }));
+  await page.route("**/api/quotes", (route) => route.fulfill({ json: { quotes } }));
+  await page.goto("/strategy.html");
+  await expect(page.locator("#market-source")).toContainText("Live quotes");
+  await expect(page.locator("#simulation-controls")).toBeHidden();
 });

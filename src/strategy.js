@@ -86,13 +86,14 @@ function renderHeader() {
   const { accounts, activeId } = session.workspace();
   const account = session.account();
   const performance = accountPerformance(account);
-  const { source, now } = session.context();
+  const { source, now, illustrativeNow } = session.context();
+  const hasIllustrativePrices = marketInstruments().some((instrument) => priceSource(instrument) === "illustrative");
   byId("account-select").innerHTML = accounts.map(({ id, name }) =>
     `<option value="${escapeHtml(id)}"${id === activeId ? " selected" : ""}>${escapeHtml(name)}</option>`).join("");
   byId("market-source").textContent = source === "live"
-    ? "Live quotes. Assets without a live quote keep their illustrative price."
+    ? `Live quotes.${hasIllustrativePrices ? ` Other assets use illustrative prices · simulated day ${session.day()} (${day(illustrativeNow)}).` : ""}`
     : `Illustrative prices · simulated day ${session.day()} (${day(now)}). These prices are generated for practice.`;
-  byId("simulation-controls").hidden = source === "live";
+  byId("simulation-controls").hidden = !hasIllustrativePrices;
   byId("strategy-value").textContent = money(performance.portfolioValue);
   byId("strategy-return").textContent = `${money(performance.netProfit)} net result (${percent(performance.returnPercent)})`;
   byId("strategy-return").className = performance.netProfit >= 0 ? "positive" : "negative";
