@@ -54,7 +54,7 @@ main { margin-left: 232px; }
 h1, h2, p { margin-top: 0; }
 h1 { margin-bottom: 7px; font-size: clamp(28px, 3vw, 39px); letter-spacing: -1.3px; }
 h2 { margin-bottom: 0; font-size: 18px; }
-.welcome > div > p:last-child { margin: 0; color: var(--muted); font-size: 14px; }
+.welcome > div > p:not(.eyebrow) { margin: 0; color: var(--muted); font-size: 14px; }
 .eyebrow { margin-bottom: 8px; color: #6681a2; font-size: 9px; font-weight: 800; letter-spacing: 1.6px; }
 .primary-button, .secondary-button { min-height: 41px; padding: 0 19px; border: 0; border-radius: 8px; color: white; background: var(--blue); font-size: 13px; font-weight: 700; cursor: pointer; }
 .secondary-button { min-height: 34px; background: #1d304b; }
@@ -179,8 +179,20 @@ input, select { width: 100%; min-height: 43px; padding: 0 12px; border: 1px soli
 .research-narrative { margin: 0; padding-left: 18px; color: #c3cfdf; font-size: 12px; line-height: 1.7; }
 .alert { color: var(--red); font-size: 12px; }
 @media (max-width: 760px) { .research-table th:nth-child(2), .research-table td:nth-child(2) { display: table-cell; } }
+@media (max-width: 760px) { .research-table td:has(.row-actions) { position: sticky; right: 0; background: #0b1726; } }
 #broker-order-fields { margin: 0; padding: 0; border: 0; }
 .real-money-warning { margin: 0 0 10px; padding: 12px; border: 1px solid var(--red); border-radius: 8px; color: var(--red); font-size: 12px; font-weight: 700; line-height: 1.4; }
 .primary-button.danger { background: var(--red); }
 .primary-button.danger:hover { background: #ff6b6b; }
 #broker-order-confirm-actions { align-items: center; }
+.active-account { padding-top: 8px; }
+.active-account a, .disclaimer a { color: #6f9eff; }
+.strategy-banner { margin-bottom: 16px; }
+.strategy-banner h1 { margin-bottom: 0; }
+.strategy-banner .section-head { flex-wrap: wrap; gap: 12px; }
+.strategy-banner label { margin: 0; min-width: 190px; }
+.strategy-banner .chip-row { margin-bottom: 0; }
+.market-source { margin-bottom: 14px; font-size: 12px; font-weight: 700; }
+.research-panel h3 { margin: 22px 0 12px; font-size: 14px; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.journal-note { min-width: 140px; min-height: 34px; font-size: 11px; }

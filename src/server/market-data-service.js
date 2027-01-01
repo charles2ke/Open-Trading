@@ -9,6 +9,19 @@ function isoFromEpochSeconds(value) {
   return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : "";
 }
 
+function isoFromQuoteUpdate(value) {
+  if (typeof value === "number") return isoFromEpochSeconds(value);
+  if (typeof value !== "string" || value.trim() === "") return "";
+  const text = value.trim();
+  if (/^\d+$/.test(text)) return isoFromEpochSeconds(text);
+  if (!text.includes("T") && !text.includes(" ")) return "";
+  const iso = text.includes("T") ? text : text.replace(" ", "T");
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso)) return "";
+  const withZone = iso;
+  const milliseconds = Date.parse(withZone);
+  return Number.isNaN(milliseconds) ? "" : new Date(milliseconds).toISOString();
+}
+
 export const PROVIDERS = Object.freeze({
   finnhub: Object.freeze({
     baseUrl: "https://finnhub.io/api/v1/",
@@ -32,7 +45,7 @@ export const PROVIDERS = Object.freeze({
       price: payload?.close,
       previousClose: payload?.previous_close,
       currency: payload?.currency,
-      asOf: isoFromEpochSeconds(payload?.timestamp)
+      asOf: isoFromQuoteUpdate(payload?.last_quote_at) || isoFromEpochSeconds(payload?.timestamp)
     })
   })
 });

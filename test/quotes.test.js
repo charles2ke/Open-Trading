@@ -27,10 +27,11 @@ test("rejects malformed quotes and falls back to sensible defaults", () => {
   assert.equal(normalizeQuote({ price: "not-a-number" }, "AAPL"), null);
   assert.equal(normalizeQuote({ price: {} }, "AAPL"), null);
 
-  const fallback = normalizeQuote({ price: 10, previousClose: "x", currency: 5, asOf: "nonsense" }, "AAPL");
+  assert.equal(normalizeQuote({ price: 10, previousClose: "x", currency: 5, asOf: "nonsense" }, "AAPL"), null);
+  assert.equal(normalizeQuote({ price: 10 }, "AAPL"), null);
+  const fallback = normalizeQuote({ price: 10, previousClose: "x", currency: 5, asOf: "2026-01-05T09:00:00Z" }, "AAPL");
   assert.equal(fallback.previousClose, 10);
   assert.equal(fallback.currency, "");
-  assert.ok(!Number.isNaN(Date.parse(fallback.asOf)));
 });
 
 test("validates quote shapes", () => {

@@ -52,7 +52,7 @@ test("fetches and normalizes a Finnhub quote", async () => {
 });
 
 test("fetches and normalizes a Twelve Data quote from a proxy base URL", async () => {
-  const { request, calls } = stubRequest(() => jsonResponse({ close: "13.76", previous_close: "13.59", currency: "gbp", timestamp: 0 }));
+  const { request, calls } = stubRequest(() => jsonResponse({ close: "13.76", previous_close: "13.59", currency: "gbp", timestamp: 1767603600 }));
   const service = createMarketDataService({
     ...environment,
     MARKET_DATA_PROVIDER: "twelvedata",
@@ -81,6 +81,53 @@ test("requests crypto as provider-specific USD pairs while returning the plain s
   assert.equal(quote.symbol, "ETH");
   assert.equal(quote.price, 3612.85);
   assert.equal(twelveData.calls[0].url, "https://api.twelvedata.com/quote?symbol=ETH%2FUSD&apikey=key-123");
+});
+
+test("prefers Twelve Data quote-update timestamps and falls back to candle timestamps", async () => {
+  const updated = stubRequest(() => jsonResponse({
+    close: "13.76", previous_close: "13.59", last_quote_at: "2026-01-05T09:02:30Z", timestamp: 1767603600
+  }));
+  const updatedService = createMarketDataService({
+    ...environment, MARKET_DATA_PROVIDER: "twelvedata"
+  }, updated.request);
+  assert.equal((await updatedService.fetchQuote("HSBA")).asOf, "2026-01-05T09:02:30.000Z");
+
+  const epoch = stubRequest(() => jsonResponse({
+    close: "13.76", previous_close: "13.59", last_quote_at: 1767603750, timestamp: 1767603600
+  }));
+  const epochService = createMarketDataService({
+    ...environment, MARKET_DATA_PROVIDER: "twelvedata"
+  }, epoch.request);
+  assert.equal((await epochService.fetchQuote("HSBA")).asOf, "2026-01-05T09:02:30.000Z");
+
+  const epochString = stubRequest(() => jsonResponse({
+    close: "13.76", previous_close: "13.59", last_quote_at: "1767603750", timestamp: 1767603600
+  }));
+  assert.equal((await createMarketDataService({
+    ...environment, MARKET_DATA_PROVIDER: "twelvedata"
+  }, epochString.request).fetchQuote("HSBA")).asOf, "2026-01-05T09:02:30.000Z");
+
+  const candle = stubRequest(() => jsonResponse({
+    close: "13.76", previous_close: "13.59", timestamp: 1767603600
+  }));
+  const candleService = createMarketDataService({
+    ...environment, MARKET_DATA_PROVIDER: "twelvedata"
+  }, candle.request);
+  assert.equal((await candleService.fetchQuote("HSBA")).asOf, "2026-01-05T09:00:00.000Z");
+});
+
+test("rejects Twelve Data quotes with missing or timezone-naive update timestamps", async () => {
+  for (const payload of [
+    { close: "13.76", previous_close: "13.59", last_quote_at: "2026-01-05 09:02:30", timestamp: 0 },
+    { close: "13.76", previous_close: "13.59", last_quote_at: "2026-99-99T09:02:30Z", timestamp: 0 },
+    { close: "13.76", previous_close: "13.59", last_quote_at: "not-a-date", timestamp: 0 },
+    { close: "13.76", previous_close: "13.59" }
+  ]) {
+    const { request } = stubRequest(() => jsonResponse(payload));
+    await assert.rejects(createMarketDataService({
+      ...environment, MARKET_DATA_PROVIDER: "twelvedata"
+    }, request).fetchQuote("HSBA"), /malformed/);
+  }
 });
 
 test("caches quotes until the cache expires", async () => {

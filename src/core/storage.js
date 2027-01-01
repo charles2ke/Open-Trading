@@ -41,6 +41,7 @@ export async function saveRemotePortfolio(storage, portfolio, request, randomUUI
   if (!isPortfolio(portfolio)) throw new TypeError("Refusing to send an invalid portfolio.");
   const response = await request("./api/portfolio", {
     method: "PUT",
+    keepalive: true,
     headers: {
       "Content-Type": "application/json",
       "X-Client-ID": getClientId(storage, randomUUID)

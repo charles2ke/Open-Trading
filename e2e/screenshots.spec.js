@@ -99,6 +99,35 @@ test.describe("documentation screenshots", () => {
     await page.screenshot({ path: shot(`audit-log-${suffix}`), fullPage: true });
   });
 
+  test("captures the Strategy page", async ({ page }) => {
+    const suffix = (page.viewportSize()?.width ?? 0) < 768 ? "mobile" : "desktop";
+    await page.clock.setFixedTime(new Date("2026-01-05T09:00:00Z"));
+    await page.goto("/strategy.html");
+    const form = page.locator("#order-form");
+    await form.getByLabel("Quantity").fill("10");
+    await form.getByLabel("Attach stop-loss ($)").fill("231");
+    await form.getByLabel("Attach take-profit ($)").fill("260");
+    await form.getByRole("button", { name: "Place paper order" }).click();
+    await expect(page.locator("#toast")).not.toHaveClass(/visible/);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: shot(`strategy-orders-${suffix}`), fullPage: true });
+
+    await page.getByRole("button", { name: "Advance 30 days" }).click();
+    await page.getByRole("tab", { name: "Review" }).click();
+    await expect(page.locator("#toast")).not.toHaveClass(/visible/);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: shot(`strategy-review-${suffix}`), fullPage: true });
+
+    await page.getByRole("tab", { name: "Backtest" }).click();
+    await page.getByRole("button", { name: "Run backtest" }).click();
+    await expect(page.locator("#backtest-result")).toContainText("Net profit");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: shot(`strategy-backtest-${suffix}`), fullPage: true });
+  });
+
   test("captures the research workspace", async ({ page }) => {
     const suffix = (page.viewportSize()?.width ?? 0) < 768 ? "mobile" : "desktop";
     await page.goto("/research.html");

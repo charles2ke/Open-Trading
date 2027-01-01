@@ -41,7 +41,7 @@ export function summarizeAuditEvents(events) {
   };
 }
 
-function csvCell(value) {
+export function csvCell(value) {
   const text = String(value ?? "");
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
