@@ -23,15 +23,15 @@ test("renders and orders paper orders without toReversed", async ({ page }) => {
   const form = page.locator("#order-form");
   await form.getByLabel("Order type").selectOption("limit");
   await form.getByLabel("Order price ($)").fill("1");
-  for (const symbol of ["AAPL", "MSFT", "NVDA"]) {
+  for (const symbol of ["AAPL", "MSFT", "TSLA"]) {
     await form.getByLabel("Asset").selectOption(symbol);
     await form.getByRole("button", { name: "Place paper order" }).click();
     await expect(page.locator("#order-list")).toContainText(symbol);
   }
   await page.getByRole("button", { name: "Cancel Limit order for MSFT" }).click();
-  await expect(page.locator("#order-list tbody tr").locator("td:first-child")).toHaveText(["NVDA", "AAPL", "MSFT"]);
+  await expect(page.locator("#order-list tbody tr").locator("td:first-child")).toHaveText(["TSLA", "AAPL", "MSFT"]);
   await page.reload();
-  await expect(page.locator("#order-list tbody tr").locator("td:first-child")).toHaveText(["NVDA", "AAPL", "MSFT"]);
+  await expect(page.locator("#order-list tbody tr").locator("td:first-child")).toHaveText(["TSLA", "AAPL", "MSFT"]);
   expect(errors).toEqual([]);
 });
 
