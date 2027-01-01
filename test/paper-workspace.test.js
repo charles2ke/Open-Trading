@@ -5,6 +5,7 @@ import { createAccount } from "../src/core/paper/account.js";
 import { illustrativeQuotes, liveQuoteFresh, marketSource, marketTime, priceSource } from "../src/core/paper/market.js";
 import { placeOrder } from "../src/core/paper/orders.js";
 import { changePlan, createPlan, evaluatePlans, nextRunAt } from "../src/core/paper/plans.js";
+import { accountPerformance } from "../src/core/paper/performance.js";
 import {
   addAccount, advanceDays, applyIllustrativeMarket, changeWorkspace, evaluateWorkspace, findAccount, loadWorkspace, marketContext, removeAccount, resetAccount,
   saveWorkspace, selectAccount, setCosts, setNote, WORKSPACE_KEY
@@ -239,6 +240,59 @@ test("simulated days evaluate every portfolio deterministically and stop for liv
   resetQuotes();
   applyIllustrativeMarket(first.workspace);
   assert.equal(advanceDays(first.workspace, 1).workspace.day, 31);
+});
+
+test("illustrative-only valuations follow simulated time alongside unrelated live quotes", () => {
+  const workspace = loadWorkspace(memoryStorage(), NOW);
+  const main = findAccount(workspace);
+  main.portfolio = { cash: 0, positions: { BTC: { quantity: 1, averagePrice: getInstrument("BTC").price } } };
+  setPrice("AAPL", 100, "live");
+  workspace.accounts.push(createAccount({
+    id: "mixed", name: "Mixed", at: new Date(NOW).toISOString(),
+    portfolio: {
+      cash: 0,
+      positions: {
+        BTC: { quantity: 1, averagePrice: getInstrument("BTC").price },
+        AAPL: { quantity: 1, averagePrice: 100 }
+      }
+    }
+  }));
+
+  const started = evaluateWorkspace(workspace, NOW).workspace;
+  assert.equal(started.accounts[0].equity[0].source, "live");
+  assert.equal(started.accounts[0].equity[0].clock, "illustrative");
+  const advanced = advanceDays(started, 30, NOW).workspace;
+  const equity = findAccount(advanced).equity;
+
+  assert.equal(equity.length, 31);
+  assert.equal(new Set(equity.map((point) => point.at.slice(0, 10))).size, 31);
+  assert.equal(equity.at(-1).at, new Date(NOW + 30 * DAY).toISOString());
+  assert.ok(equity.every((point) => point.clock === "illustrative"));
+
+  const mixed = findAccount(advanced, "mixed");
+  assert.equal(mixed.equity.length, 1);
+  assert.equal(mixed.equityHistoryAvailable, false);
+  assert.equal(accountPerformance(mixed).maxDrawdownPercent, null);
+});
+
+test("cash-only history shares the simulated clock before an illustrative buy", () => {
+  const workspace = loadWorkspace(memoryStorage(), NOW);
+  setPrice("AAPL", 100, "live");
+  workspace.accounts.push(createAccount({
+    id: "cash-only", name: "Cash only", startingCash: 10_000, at: new Date(NOW).toISOString()
+  }));
+  const started = evaluateWorkspace(workspace, NOW).workspace;
+  const cashOnly = findAccount(started, "cash-only");
+
+  assert.equal(cashOnly.equity[0].clock, "illustrative");
+  assert.equal(cashOnly.equity[0].at, new Date(NOW).toISOString());
+  assert.equal(placeOrder(cashOnly, { symbol: "BTC", side: "buy", quantity: 0.00001 }, marketContext(started, NOW)), "");
+  const afterBuy = findAccount(evaluateWorkspace(started, NOW).workspace, "cash-only");
+
+  assert.equal(afterBuy.equity.length, 1);
+  assert.equal(afterBuy.equity[0].clock, "illustrative");
+  assert.equal(afterBuy.equityHistoryAvailable, true);
+  assert.notEqual(accountPerformance(afterBuy).maxDrawdownPercent, null);
 });
 
 test("reopening does not advance illustrative time with the wall clock", () => {

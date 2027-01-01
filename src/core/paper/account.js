@@ -1,6 +1,6 @@
 import { executeOrder, getInstrument, marketInstruments, STARTING_CASH, summarizePortfolio } from "../trading.js";
 import { taxLots } from "./lots.js";
-import { priceSource } from "./market.js";
+import { priceSource, sourceTime } from "./market.js";
 
 export const NO_COSTS = Object.freeze({ commission: 0, feePercent: 0, slippagePercent: 0 });
 export const MIN_STARTING_CASH = 100;
@@ -154,10 +154,26 @@ export function basketPrices(source) {
 
 // Keeps one valuation per day so drawdown can be measured without unbounded storage.
 export function recordEquity(account, ctx) {
-  const at = new Date(ctx.now).toISOString();
   const previous = account.equity.at(-1);
-  if (previous && Date.parse(at) < Date.parse(previous.at)) return;
   const valuationSources = [...new Set(Object.keys(account.portfolio.positions).map((symbol) => priceSource(getInstrument(symbol))))];
+  // Mixed portfolios use wall time so their live holdings aren't stamped with simulated dates.
+  const clockSource = valuationSources.includes("live") ? "live" : "illustrative";
+  const time = sourceTime(ctx, clockSource);
+  const previousTime = previous ? Date.parse(previous.at) : Number.NaN;
+  const knownPreviousClock = previous?.clock === "live" || previous?.clock === "illustrative";
+  const sameClock = Boolean(previous) && knownPreviousClock && previous.clock === clockSource;
+  if (previous && (!sameClock || !Number.isFinite(previousTime))) {
+    account.equityHistoryAvailable = false;
+  }
+  if (!Number.isFinite(time)) {
+    account.equityHistoryAvailable = false;
+    return;
+  }
+  if (previous && time < previousTime) {
+    account.equityHistoryAvailable = false;
+    if (sameClock) return;
+  }
+  const at = new Date(time).toISOString();
   account.sourceHistory ??= [];
   for (const source of valuationSources) {
     if (!account.sourceHistory.includes(source)) account.sourceHistory.push(source);
@@ -175,11 +191,22 @@ export function recordEquity(account, ctx) {
   const point = {
     at,
     source: ctx.source,
+    clock: clockSource,
+    marketSources: [ctx.source],
     sources: valuationSources,
     portfolioValue,
     value: portfolioValue - account.netFlows
   };
-  if (previous?.at.slice(0, 10) === at.slice(0, 10) && previous.source === ctx.source) account.equity.pop();
+  if (valuationSources.includes("live") && valuationSources.includes("illustrative")) {
+    account.equityHistoryAvailable = false;
+  }
+  if (sameClock && previous?.at.slice(0, 10) === at.slice(0, 10)) {
+    point.marketSources = [...new Set([
+      ...(Array.isArray(previous.marketSources) ? previous.marketSources : [previous.source]),
+      ctx.source
+    ])];
+    account.equity.pop();
+  }
   account.equity.push(point);
   account.equity = account.equity.slice(-MAX_EQUITY_POINTS);
 }

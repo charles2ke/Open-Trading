@@ -4,7 +4,7 @@ import { createAccount, recordEquity, syncPortfolio } from "../src/core/paper/ac
 import { journalCsv, openLotsCsv, realizedCsv, taxLots } from "../src/core/paper/lots.js";
 import { placeOrder } from "../src/core/paper/orders.js";
 import { accountPerformance } from "../src/core/paper/performance.js";
-import { applyQuotes, resetQuotes } from "../src/core/trading.js";
+import { applyQuotes, getInstrument, resetQuotes } from "../src/core/trading.js";
 
 const NOW = Date.parse("2026-03-02T12:00:00.000Z");
 const DAY = 86_400_000;
@@ -173,12 +173,120 @@ test("mixed holding sources persist across same-day equity replacement", () => {
   assert.deepEqual(new Set(value.sourceHistory), new Set(["live", "illustrative"]));
 });
 
+test("same-day replacement deduplicates by valuation clock and retains benchmark provenance", () => {
+  const value = account({ cash: 5_000, positions: { BTC: { quantity: 1, averagePrice: 100 } } });
+  recordEquity(value, { now: NOW, liveNow: NOW, illustrativeNow: NOW, source: "illustrative" });
+  applyQuotes([{ symbol: "AAPL", price: 100, previousClose: 100, asOf: new Date(NOW).toISOString() }], "live");
+  recordEquity(value, { now: NOW, liveNow: NOW, illustrativeNow: NOW, source: "live" });
+  resetQuotes();
+  recordEquity(value, { now: NOW, liveNow: NOW, illustrativeNow: NOW, source: "illustrative" });
+
+  assert.equal(value.equity.length, 1);
+  assert.deepEqual(value.equity[0].marketSources, ["illustrative", "live"]);
+  assert.equal(accountPerformance(value).benchmarkReturnPercent, null);
+});
+
+test("valuations handle invalid time and older points without market-source history", () => {
+  const value = account();
+  recordEquity(value, { now: Number.NaN, source: "illustrative" });
+  assert.equal(value.equity.length, 0);
+  assert.equal(value.equityHistoryAvailable, false);
+
+  const stored = account();
+  recordEquity(stored, context());
+  delete stored.equity[0].marketSources;
+  delete stored.equity[0].sources;
+  assert.notEqual(accountPerformance(stored).benchmarkReturnPercent, null);
+  stored.equity[0].marketSources = "invalid";
+  assert.notEqual(accountPerformance(stored).benchmarkReturnPercent, null);
+  stored.equity[0].sources = {};
+  assert.doesNotThrow(() => accountPerformance(stored));
+  recordEquity(stored, context());
+  assert.deepEqual(stored.equity[0].marketSources, ["illustrative"]);
+});
+
 test("equity history ignores out-of-order valuations", () => {
   const value = account();
   recordEquity(value, context(10, "illustrative"));
   recordEquity(value, context(5, "illustrative"));
   assert.equal(value.equity.length, 1);
   assert.equal(value.equity[0].at, new Date(NOW + 10 * DAY).toISOString());
+});
+
+test("valuation clock changes preserve actual timestamps and invalidate mixed-clock history", () => {
+  const value = account();
+  value.portfolio.positions.BTC = { quantity: 1, averagePrice: getInstrument("BTC").price };
+  const legacyAt = new Date(NOW + 20 * DAY).toISOString();
+  value.equity.push({
+    at: legacyAt, source: "live", sources: ["illustrative"], portfolioValue: 10_000, value: 10_000
+  });
+  assert.equal(accountPerformance(value).maxDrawdownPercent, null);
+  const record = (illustrativeDay, liveDay = 20) => recordEquity(value, {
+    now: NOW + liveDay * DAY,
+    liveNow: NOW + liveDay * DAY,
+    illustrativeNow: NOW + illustrativeDay * DAY,
+    source: "live"
+  });
+
+  record(2);
+  assert.equal(value.equity.length, 2);
+  assert.equal(value.equity[0].at, legacyAt);
+  assert.equal(value.equity[1].at, new Date(NOW + 2 * DAY).toISOString());
+  assert.equal(value.equity[1].clock, "illustrative");
+  record(3);
+  assert.equal(value.equity[2].at, new Date(NOW + 3 * DAY).toISOString());
+
+  applyQuotes([{ symbol: "AAPL", price: 100, previousClose: 100, asOf: new Date(NOW).toISOString() }], "live");
+  value.portfolio.positions.AAPL = { quantity: 1, averagePrice: 100 };
+  record(4, 22);
+  assert.equal(value.equity.at(-1).clock, "live");
+  delete value.portfolio.positions.AAPL;
+  record(5, 22);
+  assert.equal(value.equity.at(-1).clock, "illustrative");
+  record(6, 22);
+  assert.equal(value.equity.length, 6);
+  assert.equal(value.equity[4].at, new Date(NOW + 5 * DAY).toISOString());
+  assert.equal(value.equity[5].at, new Date(NOW + 6 * DAY).toISOString());
+  assert.equal(value.equityHistoryAvailable, false);
+  assert.equal(accountPerformance(value).maxDrawdownPercent, null);
+});
+
+test("forward clock transitions keep drawdown unavailable", () => {
+  const value = account({ cash: 5_000, positions: { BTC: { quantity: 1, averagePrice: 100 } } });
+  recordEquity(value, { now: NOW, illustrativeNow: NOW, liveNow: NOW, source: "live" });
+  applyQuotes([{ symbol: "AAPL", price: 100, previousClose: 100, asOf: new Date(NOW).toISOString() }], "live");
+  value.portfolio.positions = { AAPL: { quantity: 1, averagePrice: 100 } };
+  recordEquity(value, { now: NOW + DAY, illustrativeNow: NOW + DAY, liveNow: NOW + DAY, source: "live" });
+
+  assert.deepEqual(value.equity.map((point) => point.clock), ["illustrative", "live"]);
+  assert.equal(value.equityHistoryAvailable, false);
+  assert.equal(accountPerformance(value).maxDrawdownPercent, null);
+});
+
+test("mixed current holdings have no drawdown before their first valuation", () => {
+  const value = account({
+    cash: 5_000,
+    positions: { AAPL: { quantity: 1, averagePrice: 100 }, BTC: { quantity: 1, averagePrice: 100 } }
+  });
+  applyQuotes([{ symbol: "AAPL", price: 100, previousClose: 100, asOf: new Date(NOW).toISOString() }], "live");
+  assert.equal(accountPerformance(value).maxDrawdownPercent, null);
+});
+
+test("legacy same-day valuation keeps drawdown unavailable", () => {
+  const value = account();
+  value.portfolio.positions.BTC = { quantity: 1, averagePrice: getInstrument("BTC").price };
+  const legacy = {
+    at: new Date(NOW).toISOString(), source: "live", sources: ["illustrative"],
+    portfolioValue: 10_000, value: 10_000
+  };
+  value.equity.push(legacy);
+
+  recordEquity(value, { now: NOW, liveNow: NOW, illustrativeNow: NOW, source: "live" });
+
+  assert.equal(value.equity.length, 2);
+  assert.equal(value.equity[0], legacy);
+  assert.equal(value.equityHistoryAvailable, false);
+  assert.equal(accountPerformance(value).maxDrawdownPercent, null);
 });
 
 test("legacy equity snapshots do not produce an unsupported drawdown", () => {

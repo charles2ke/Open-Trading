@@ -14,7 +14,9 @@ function percent(value) {
 
 // Comparing an illustrative starting price with a live one would invent a return, so a mixed history has no benchmark.
 function benchmarkReturn({ benchmark, equity }, source, sources) {
-  if (!benchmark || benchmark.source !== source || equity.some((point) => point.source !== source) ||
+  if (!benchmark || benchmark.source !== source ||
+      equity.some((point) => (Array.isArray(point.marketSources) ? point.marketSources : [point.source])
+        .some((historicalSource) => historicalSource !== source)) ||
       [...sources].some((historicalSource) => historicalSource !== source)) return null;
   const prices = basketPrices(source);
   const constituents = Object.entries(benchmark.prices);
@@ -42,7 +44,10 @@ export function accountPerformance(account) {
   ]);
   // Snapshots do not record when external flows occurred, so they cannot be time-weighted.
   const historyAvailable = account.equityHistoryAvailable === true && account.netFlows === 0 &&
-    account.equity.every((point) => Number.isFinite(point.portfolioValue) && point.value === point.portfolioValue);
+    account.equity.every((point) => Number.isFinite(point.portfolioValue) && point.value === point.portfolioValue &&
+      (point.clock === "live" || point.clock === "illustrative")) &&
+    !account.equity.some((point) => new Set(Array.isArray(point.sources) ? point.sources : []).size > 1) &&
+    new Set(summary.positions.map(priceSource)).size <= 1;
   return {
     portfolioValue: summary.portfolioValue,
     netProfit: value - account.startingValue,
