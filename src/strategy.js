@@ -117,7 +117,7 @@ function orderStatus(order) {
 }
 
 function renderOrders() {
-  const orders = session.account().orders.toReversed().sort((left, right) => (right.status === "open") - (left.status === "open"));
+  const orders = [...session.account().orders].reverse().sort((left, right) => (right.status === "open") - (left.status === "open"));
   byId("order-list").innerHTML = table("Paper orders", ["Asset", "Order", "Quantity", "Price", "Status", ""], orders.map((order) => [
     order.symbol, `${ORDER_TYPES[order.type]} ${order.side}`, quantityFormat.format(order.quantity), orderPrice(order), orderStatus(order),
     order.status === "open" ? actions(["cancel-order", order.id, "Cancel", `${ORDER_TYPES[order.type]} order for ${order.symbol}`]) : ""
